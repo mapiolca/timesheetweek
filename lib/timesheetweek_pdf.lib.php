@@ -30,6 +30,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
 require_once DOL_DOCUMENT_ROOT.'/holiday/class/holiday.class.php';
 require_once __DIR__.'/../class/twschedule.class.php';
+require_once __DIR__.'/summaryweeks.lib.php';
 
 dol_include_once('/timesheetweek/lib/timesheetweek.lib.php');
 dol_include_once('/timesheetweek/class/timesheetweek.class.php');
@@ -1165,6 +1166,7 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 
 	// EN: Track the lowest and highest ISO weeks among the selected records for filename generation.
 	// FR: Suit les semaines ISO minimale et maximale parmi les enregistrements sélectionnés pour le nom du fichier.
+	$selectedWeeks = array();
 	$earliestWeek = null;
 	$latestWeek = null;
 	foreach ($sortedUsers as $userSummary) {
@@ -1177,6 +1179,7 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 			}
 			$weekValue = (int) $record['week'];
 			$yearValue = (int) $record['year'];
+			$selectedWeeks[$yearValue][$weekValue] = true;
 			$compositeKey = sprintf('%04d%02d', $yearValue, $weekValue);
 			if ($earliestWeek === null || strcmp($compositeKey, $earliestWeek['key']) < 0) {
 				$earliestWeek = array(
@@ -1196,11 +1199,6 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 	}
 	$firstWeekLabel = $earliestWeek !== null ? sprintf('%02d', $earliestWeek['week']) : '00';
 	$lastWeekLabel = $latestWeek !== null ? sprintf('%02d', $latestWeek['week']) : $firstWeekLabel;
-	// EN: Derive the ISO years associated with the boundary weeks for display.
-	// FR: Détermine les années ISO associées aux semaines limites pour l'affichage.
-	$firstWeekYear = $earliestWeek !== null ? sprintf('%04d', $earliestWeek['year']) : date('Y');
-	$lastWeekYear = $latestWeek !== null ? sprintf('%04d', $latestWeek['year']) : $firstWeekYear;
-
 	$summaryEntityIds = array();
 	foreach ($sortedUsers as $userSummary) {
 		if (empty($userSummary['records']) || !is_array($userSummary['records'])) {
@@ -1252,12 +1250,7 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 	// EN: No status badge is required for summary reports, keep the slot empty.
 	// FR: Aucun badge de statut n'est nécessaire pour les rapports de synthèse, on laisse l'emplacement vide.
 	$headerStatus = '';
-	// EN: Build the human-readable ISO week range displayed under the title.
-	// FR: Construit la plage de semaines ISO lisible affichée sous le titre.
-	$headerWeekRangeLabel = $langs->trans('TimesheetWeekSummaryHeaderWeekRange');
-	// EN: Inject the selected ISO week bounds into the translated label to reflect the chosen range.
-	// FR: Injecte les bornes de semaine ISO sélectionnées dans le libellé traduit pour refléter la plage choisie.
-	$headerWeekRange = sprintf($headerWeekRangeLabel, $firstWeekLabel, $firstWeekYear, $lastWeekLabel, $lastWeekYear);
+	$headerWeekRange = tw_summary_week_caption($selectedWeeks, $langs);
 	$headerSubtitle = $langs->trans('TimesheetWeekSummaryGeneratedOnBy', dol_print_date($timestamp, 'dayhour'), $user->getFullName($langs));
 
 	$format = pdf_getFormat();

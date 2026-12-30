@@ -225,6 +225,7 @@ TimesheetWeekSummaryTotalsLabel = Totals
 TimesheetWeekSummaryTableTooTall = The summary for %s contains too many rows to fit on a single page.
 TimesheetWeekSummaryGenerated = Summary PDF ready.
 TimesheetWeekSummaryFilename = Weekly timesheets summary - Week %s to %s.pdf
+TimesheetWeekSummarySelectedWeeks = Wochen %1$s (%2$s)
 TimesheetWeekSummaryHeaderWeekRange = Week #%1$s %2$s
 TimesheetWeekPreviewPdf = PDF preview
 TimesheetWeekDownloadPdf = PDF download
