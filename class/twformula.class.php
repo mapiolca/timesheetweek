@@ -59,7 +59,7 @@ class TwFormula extends CommonObject
 		if ($uid) {
 			$employee = new User($this->db);
 			if ($employee->fetch($uid) <= 0) throw new RuntimeException('TwScheduleError');
-			$message = $langs->transnoentities('TwEvent'.$reason, $this->label, $employee->getFullName($langs), dol_print_date($this->db->jdate($date), 'day'));
+			$message = $langs->transnoentities('TwEvent'.$reason, $employee->getFullName($langs), $this->label, dol_print_date($this->db->jdate($date), 'day'));
 		} else {
 			$message = $langs->transnoentities('TwEvent'.$reason, $this->label);
 		}

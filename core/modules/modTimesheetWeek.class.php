@@ -166,6 +166,7 @@ class modTimesheetWeek extends DolibarrModules
                                         'notification',
                                         'emailtemplates',
                                         'elementproperties',
+                                        'agendadao',
                                         // EN: Register multicompany sharing contexts to expose sharing options.
                                         // FR: Enregistrer les contextes multicompany pour exposer les options de partage.
                                         'multicompanyexternalmodulesharing',

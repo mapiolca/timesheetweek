@@ -122,6 +122,12 @@ $source = file_get_contents(__DIR__.'/../core/triggers/interface_99_modTimesheet
 eval(substr($source, strpos($source,'class InterfaceTimesheetWeekTriggers extends')));
 $trigger = new InterfaceTimesheetWeekTriggers($db);
 $hooks = new ActionsTimesheetweek($db);
+$sql = 'SELECT a.id, a.label as label, o.label';
+$hooks->showActionsDoneListSelect(array('filterobj'=>new TwFormula(), 'sql'=>&$sql));
+checkSchedule($sql === 'SELECT a.id, a.label as label, o.label AS schedule_label', 'preserve agenda title');
+$sql = 'SELECT a.id, a.label as label, o.label';
+$hooks->showActionsDoneListSelect(array('filterobj'=>new User(), 'sql'=>&$sql));
+checkSchedule($sql === 'SELECT a.id, a.label as label, o.label', 'leave unrelated agenda queries intact');
 $conf = (object) array('entity'=>1);
 $actor = new User();
 $target = new User();

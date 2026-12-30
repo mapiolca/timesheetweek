@@ -1548,7 +1548,16 @@ class ActionsTimesheetweek
         return 0;
     }
 
-    /**
+    /** Keep the schedule label from masking a.label in the native Agenda result. */
+	public function showActionsDoneListSelect($parameters, &$object = null, &$action = '', $hookmanager = null)
+	{
+		if (($parameters['filterobj'] ?? null) instanceof TwFormula && isset($parameters['sql']) && is_string($parameters['sql'])) {
+			$parameters['sql'] = preg_replace('/,\s*o\.label(?=\s*(?:,|$))/', ', o.label AS schedule_label', $parameters['sql']) ?? $parameters['sql'];
+		}
+		return 0;
+	}
+
+	/**
      * Make the custom object resolvable by Dolibarr generic object helpers.
      *
      * @param array        $parameters  Hook parameters
