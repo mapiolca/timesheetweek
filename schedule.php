@@ -42,7 +42,7 @@ if (in_array($action, array('save','assign','end','delete'), true)) {
 			$service->assign($user, (int) $existing->fk_user, 0, max($today, $existing->date_start), $assignment);
 		} elseif ($action === 'assign') {
 			$start = TwSchedule::effectiveDate();
-			$users = GETPOST('employees', 'array:int');
+			$users = GETPOST('twEmployees', 'array:int');
 			if (!$users || !$id) throw new RuntimeException('TwScheduleError');
 			sort($users, SORT_NUMERIC);
 			foreach (array_unique($users) as $uid) {
@@ -174,7 +174,7 @@ try {
 				foreach ($eligible as $u) $options[$u->rowid] = $u->firstname.' '.$u->lastname.' ('.$u->login.')';
 				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
 				print '<span class="fieldrequired">'.$langs->trans('Employees').'</span> ';
-				print $form->multiselectarray('employees', $options, array(), 0, 0, 'minwidth300');
+				print $form->multiselectarray('twEmployees', $options, array(), 0, 0, 'minwidth300');
 				print ' '.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
 				print '<button class="button">'.$langs->trans('Add').'</button></form>';
 			}
