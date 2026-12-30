@@ -56,7 +56,7 @@ final class TwSchedule
 	}
 
 	/** Caller owns the transaction. Serialize competing assignments on the employee. */
-	public function assign(int $uid, int $id, string $start, int $replace = 0): void
+	public function assign(User $actor, int $uid, int $id, string $start, int $replace = 0): void
 	{
 		$p = MAIN_DB_PREFIX;
 		$employee = $this->rows("SELECT u.rowid,u.weeklyhours FROM ".$p."user u WHERE u.rowid=".$uid." AND u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".tw_sql_user_has_entity_access('u', (string) $this->entity).' FOR UPDATE')[0] ?? null;
@@ -83,13 +83,16 @@ final class TwSchedule
 				return;
 			}
 			if ($old->date_start === $start) {
+				$reason = 'Cancel';
 				if ($start < date('Y-m-d', dol_now())) {
 					throw new RuntimeException('TwConflict');
 				}
 				$this->write('DELETE FROM '.$table.' WHERE entity='.$this->entity.' AND rowid='.(int) $old->rowid);
 			} else {
+				$reason = 'End';
 				$this->write("UPDATE ".$table." SET date_end=DATE_SUB('".$start."', INTERVAL 1 DAY) WHERE entity=".$this->entity." AND rowid=".(int) $old->rowid);
 			}
+			$this->assignmentEvent($actor, (int) $old->fk_schedule, $reason, $uid, $start);
 		} elseif ($replace || !$id) {
 			throw new RuntimeException('TwConflict');
 		}
@@ -97,6 +100,14 @@ final class TwSchedule
 			return;
 		}
 		$this->write("INSERT INTO ".$table." (entity,fk_user,fk_schedule,date_start) VALUES (".$this->entity.",".$uid.",".$id.",'".$start."')");
+		$this->assignmentEvent($actor, $id, 'Assign', $uid, $start);
+	}
+
+	private function assignmentEvent(User $actor, int $id, string $reason, int $uid, string $start): void
+	{
+		$formula = new TwFormula($this->db);
+		if ($formula->fetch($id) <= 0 || (int) $formula->entity !== $this->entity) throw new RuntimeException('TwScheduleError');
+		$formula->recordChange($actor, $reason, $uid, $start);
 	}
 
 	public function write(string $sql): void

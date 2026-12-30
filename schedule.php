@@ -5,7 +5,7 @@ if (file_exists('../main.inc.php')) $res = include '../main.inc.php';
 if (!$res && file_exists('../../main.inc.php')) $res = include '../../main.inc.php';
 if (!$res) die('Include of main fails');
 
-require_once __DIR__.'/class/twschedule.class.php';
+require_once __DIR__.'/class/twformula.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 $langs->loadLangs(array('timesheetweek@timesheetweek', 'users', 'other', 'main', 'hrm'));
 if (!isModEnabled('hrm') || !isModEnabled('timesheetweek') || !empty($user->socid) || !$user->hasRight('timesheetweek', 'schedule', 'read') || !$user->hasRight('user', 'user', 'read')) {
@@ -18,6 +18,11 @@ $service = new TwSchedule($db, $entity);
 $form = new Form($db);
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
+$tab = in_array($action, array('assign','end'), true) ? 'employees' : GETPOST('tab', 'aZ09');
+if (GETPOSTISSET('search_agenda_label')) $tab = 'agenda';
+if (!in_array($tab, array('employees', 'agenda'), true) || $action === 'edit') $tab = 'card';
+$canAgenda = isModEnabled('agenda') && ($user->hasRight('agenda', 'myactions', 'read') || $user->hasRight('agenda', 'allactions', 'read'));
+if ($tab === 'agenda' && !$canAgenda) accessforbidden();
 $url = dol_buildpath('/timesheetweek/schedule.php', 1);
 $table = MAIN_DB_PREFIX.'timesheetweek_schedule';
 $links = MAIN_DB_PREFIX.'timesheetweek_assignment';
@@ -34,23 +39,26 @@ if (in_array($action, array('save','assign','end','delete'), true)) {
 			$assignment = GETPOSTINT('assignment');
 			$existing = $service->rows('SELECT fk_user,date_start FROM '.$links.' WHERE entity='.$entity.' AND fk_schedule='.$id.' AND rowid='.$assignment)[0] ?? null;
 			if (!$existing) throw new RuntimeException('TwConflict');
-			$service->assign((int) $existing->fk_user, 0, max($today, $existing->date_start), $assignment);
+			$service->assign($user, (int) $existing->fk_user, 0, max($today, $existing->date_start), $assignment);
 		} elseif ($action === 'assign') {
 			$start = TwSchedule::effectiveDate();
 			$users = GETPOST('employees', 'array:int');
 			if (!$users || !$id) throw new RuntimeException('TwScheduleError');
 			sort($users, SORT_NUMERIC);
 			foreach (array_unique($users) as $uid) {
-				$service->assign((int) $uid, $id, $start);
+				$service->assign($user, (int) $uid, $id, $start);
 			}
 		} else {
 			if ($id && !$service->rows('SELECT rowid FROM '.$table.$where.' FOR UPDATE')) {
 				throw new RuntimeException('TwScheduleError');
 			}
 			$used = $id && $service->rows('SELECT rowid FROM '.$links.' WHERE entity='.$entity.' AND fk_schedule='.$id.' LIMIT 1 FOR UPDATE');
+			$before = new TwFormula($db);
+			if ($id && $before->fetch($id) <= 0) throw new RuntimeException('TwScheduleError');
 			if ($action === 'delete') {
 				if (!$id || $used || GETPOST('confirm', 'alpha') !== 'yes') throw new RuntimeException('TwInUse');
 				$service->write('DELETE FROM '.$table.$where);
+				$before->recordChange($user, 'Delete');
 				$id = 0;
 			} else {
 				$label = trim(GETPOST('label', 'alphanohtml'));
@@ -71,12 +79,19 @@ if (in_array($action, array('save','assign','end','delete'), true)) {
 					$set .= ",day_package=".$package.",durations='".implode(',', $minutes)."'";
 				}
 				$service->write($id ? 'UPDATE '.$table.' SET '.$set.$where : 'INSERT INTO '.$table.' SET entity='.$entity.','.$set);
-				if (!$id) $id = (int) $db->last_insert_id($table);
+				$creating = !$id;
+				if ($creating) $id = (int) $db->last_insert_id($table);
+				$after = new TwFormula($db);
+				if ($after->fetch($id) <= 0) throw new RuntimeException('TwScheduleError');
+				if ($creating || $before->label !== $after->label || $before->day_package !== $after->day_package || $before->durations !== $after->durations) {
+					if (!$creating) $after->oldcopy = $before;
+					$after->recordChange($user, $creating ? 'Create' : 'Update');
+				}
 			}
 		}
 		if ($db->commit() <= 0) throw new RuntimeException('TwScheduleError');
 		setEventMessages($langs->trans('RecordSaved'), null, 'mesgs');
-		header('Location: '.$url.($id ? '?id='.$id : ''));
+		header('Location: '.$url.($id ? '?id='.$id.($tab === 'employees' ? '&tab=employees' : '') : ''));
 		exit;
 	} catch (RuntimeException $e) {
 		$db->rollback();
@@ -90,8 +105,8 @@ $editing = $action === 'edit';
 if ($editing && !$canWrite) accessforbidden();
 $hidden = '<input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="id" value="'.$id.'">';
 try {
-	$row = $id ? ($service->rows('SELECT * FROM '.$table.$where)[0] ?? null) : null;
-	if ($id && !$row) accessforbidden();
+	$row = new TwFormula($db);
+	if ($id && $row->fetch($id) <= 0) accessforbidden();
 	llxHeader('', $langs->trans('TwSchedules'));
 	if (!$id && !$editing) {
 		$limit = GETPOSTINT('limit') > 0 ? GETPOSTINT('limit') : (int) $conf->liste_limit;
@@ -117,64 +132,105 @@ try {
 			print '<tr class="oddeven"><td><a href="'.$url.'?id='.(int) $item->rowid.'">'.dol_escape_htmltag($item->label).'</a></td>';
 			$values = explode(',', $item->durations);
 			foreach (array_chunk($values, 2) as $pair) print '<td>'.(array_sum($pair) ? formatHours(array_sum($pair)/60) : '–').'</td>';
-			print '<td>'.($item->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : formatHours(array_sum($values)/60)).'</td><td>'.(int) $item->nb.'</td></tr>';
+			print '<td>'.($item->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : formatHours(array_sum($values)/60)) .'</td><td><a href="'.$url.'?id='.(int) $item->rowid.'&amp;tab=employees">'.(int) $item->nb.'</a></td></tr>';
 		}
 		if (!$rows) print '<tr class="oddeven"><td colspan="10" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
 		print '</table></div></form>';
 	} else {
 		$used = $id && $service->rows('SELECT rowid FROM '.$links.' WHERE entity='.$entity.' AND fk_schedule='.$id.' LIMIT 1');
 		$values = explode(',', $row->durations ?? '0,0,0,0,0,0,0,0,0,0,0,0,0,0');
-		print load_fiche_titre($langs->trans('TwFormula'), '<a href="'.$url.'">'.$langs->trans('BackToList').'</a>', 'user');
-		if ($editing) {
-			print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="save">';
-			print '<label class="fieldrequired">'.$langs->trans('Label').' <input required maxlength="128" name="label" value="'.dol_escape_htmltag(GETPOSTISSET('label') ? GETPOST('label','alphanohtml') : ($row->label ?? '')).'"></label> ';
-			if (!$used) print $form->selectarray('package', array(0 => $langs->trans('TwHourly'),1 => $langs->trans('TimesheetWeekDailyRateLabel')), GETPOSTISSET('package') ? GETPOSTINT('package') : ($row->day_package ?? 0));
-			else print $langs->trans('TwInUse');
+		$card = $url.'?id='.$id;
+		$back = '<a href="'.$url.'">'.$langs->trans('BackToList').'</a>';
+		$scope = tw_sql_user_has_entity_access('u', (string) $entity);
+		if ($id) {
+			$active = $service->rows("SELECT COUNT(*) AS nb FROM ".$links." a JOIN ".MAIN_DB_PREFIX."user u ON u.rowid=a.fk_user WHERE a.entity=".$entity." AND a.fk_schedule=".$id." AND ".$scope." AND a.date_start<='".$today."' AND (a.date_end IS NULL OR a.date_end>='".$today."')")[0];
+			$head = array(
+				array($card, $langs->trans('Card'), 'card'),
+				array($card.'&tab=employees', $langs->trans('Employees').' <span class="badge">'.(int) $active->nb.'</span>', 'employees'),
+			);
+			if ($canAgenda) $head[] = array($card.'&tab=agenda', $langs->trans('EventsAgenda'), 'agenda');
+			print dol_get_fiche_head($head, $tab, $langs->trans('TwFormula'), -1, 'user');
+			$summary = $row->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : $langs->trans('TwHourly').' · '.formatHours(array_sum($values)/60);
+			dol_banner_tab($row, 'id', $back, 0, 'rowid', 'ref', '<div class="refidno">'.$summary.'</div>', '', 0, '', '', 1);
+			if ($tab !== 'card') print dol_get_fiche_end();
 		} else {
-			print '<h3>'.dol_escape_htmltag($row->label).'</h3>';
+			print load_fiche_titre($langs->trans('TwFormula'), $back, 'user');
 		}
-		print '<div class="div-table-responsive-no-min"><table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('Day').'</td><td>'.$langs->trans('TimesheetWeekDailyRateMorning').'</td><td>'.$langs->trans('TimesheetWeekDailyRateAfternoon').'</td><td>'.$langs->trans('Total').'</td></tr>';
-		foreach ($days as $n => $key) {
-			print '<tr class="oddeven"><td>'.$langs->trans('TimesheetWeekDay'.$key).'</td>';
-			foreach (array(2*$n,2*$n+1) as $i) {
-				print '<td>';
-				if ($editing && !$used) {
-					$seconds = GETPOSTISSET('part'.$i.'hour') ? 3600*GETPOSTINT('part'.$i.'hour')+60*GETPOSTINT('part'.$i.'min') : 60*(int) $values[$i];
-					$form->select_duration('part'.$i, $seconds, 0, 'text');
-				} else print formatHours($values[$i]/60);
-				print '</td>';
+		if ($id && $tab === 'agenda') {
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+			require_once DOL_DOCUMENT_ROOT.'/comm/action/class/actioncomm.class.php';
+			require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+			$langs->loadLangs(array('agenda','companies'));
+			$param = '&id='.$id.'&tab=agenda';
+			$filters = array('search_agenda_label'=>GETPOST('search_agenda_label','alphanohtml'), 'search_rowid'=>GETPOSTINT('search_rowid'));
+			$sortfield = GETPOST('sortfield','aZ09comma');
+			if (!in_array($sortfield, array('a.id','a.datep,a.id','a.percent'), true)) $sortfield = 'a.datep,a.id';
+			$sortorder = GETPOST('sortorder','aZ09') === 'ASC' ? 'ASC' : 'DESC';
+			show_actions_done($conf, $langs, $db, $row, null, 0, GETPOST('actioncode','array'), '', $filters, $sortfield, $sortorder, 'timesheetweek');
+		} elseif ($id && $tab === 'employees') {
+			if ($canWrite) {
+				$eligible = $service->rows("SELECT u.rowid,u.lastname,u.firstname,u.login FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields x ON x.fk_object=u.rowid WHERE u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".$scope." AND COALESCE(x.lmdb_daily_rate,0)=".(int) $row->day_package." AND NOT EXISTS (SELECT 1 FROM ".$links." a WHERE a.entity=".$entity." AND a.fk_user=u.rowid AND (a.date_end IS NULL OR a.date_end>='".$today."')) ORDER BY u.lastname,u.firstname");
+				$options = array();
+				foreach ($eligible as $u) $options[$u->rowid] = $u->firstname.' '.$u->lastname.' ('.$u->login.')';
+				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
+				print '<span class="fieldrequired">'.$langs->trans('Employees').'</span> ';
+				print $form->multiselectarray('employees', $options, array(), 0, 0, 'minwidth300');
+				print ' '.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
+				print '<button class="button">'.$langs->trans('Add').'</button></form>';
 			}
-			print '<td>'.($editing && !$used ? '–' : formatHours(($values[$i-1]+$values[$i])/60)).'</td></tr>';
-		}
-		print '</table></div>';
-		if ($editing) {
-			print '<input class="button" type="submit" value="'.$langs->trans('Save').'"></form>';
-		} else {
-			print '<b>'.($row->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : formatHours(array_sum($values)/60)).'</b>';
-			if ($canWrite) print '<a class="butAction" href="'.$url.'?id='.$id.'&action=edit">'.$langs->trans('Modify').'</a>';
-			if ($canDelete && !$used) print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="delete"><button class="butActionDelete" name="confirm" value="yes">'.$langs->trans('Delete').'</button></form>';
-			print load_fiche_titre($langs->trans('Employees'));
-			$scope = tw_sql_user_has_entity_access('u', (string) $entity);
+			print load_fiche_titre($langs->trans('TwAssignments'), '', 'user');
 			$staff = $service->rows('SELECT a.*,u.lastname,u.firstname FROM '.$links.' a JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid=a.fk_user WHERE a.entity='.$entity.' AND a.fk_schedule='.$id.' AND '.$scope.' ORDER BY a.date_start DESC,u.lastname');
-			print '<table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('User').'</td><td>'.$langs->trans('DateStart').'</td><td>'.$langs->trans('DateEnd').'</td><td></td></tr>';
+			print '<div class="div-table-responsive-no-min"><table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('User').'</td><td>'.$langs->trans('DateStart').'</td><td>'.$langs->trans('DateEnd').'</td><td>'.$langs->trans('Status').'</td><td></td></tr>';
 			foreach ($staff as $member) {
 				print '<tr class="oddeven"><td><a href="'.DOL_URL_ROOT.'/user/card.php?id='.(int) $member->fk_user.'">'.dol_escape_htmltag($member->firstname.' '.$member->lastname).'</a></td><td>'.dol_print_date($db->jdate($member->date_start),'day').'</td><td>'.($member->date_end ? dol_print_date($db->jdate($member->date_end),'day') : '').'</td><td>';
+				[$state, $color] = $member->date_start > $today ? array('TwUpcoming','info')
+					: ($member->date_end && $member->date_end < $today ? array('TwEnded','secondary') : array('TwCurrent','success'));
+				print dolGetBadge($langs->trans($state), '', $color).'</td><td class="right">';
 				if ($canWrite && !$member->date_end) {
 					$endLabel = $member->date_start >= $today ? 'TwCancelAssignment' : 'TwEndToday';
 					print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="end"><button class="button small" name="assignment" value="'.(int) $member->rowid.'">'.$langs->trans($endLabel).'</button></form>';
 				}
 				print '</td></tr>';
 			}
-			if (!$staff) print '<tr class="oddeven"><td colspan="4" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
-			print '</table>';
-			if ($canWrite) {
-				$eligible = $service->rows("SELECT u.rowid,u.lastname,u.firstname,u.login FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields x ON x.fk_object=u.rowid WHERE u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".$scope." AND COALESCE(x.lmdb_daily_rate,0)=".(int) $row->day_package." AND NOT EXISTS (SELECT 1 FROM ".$links." a WHERE a.entity=".$entity." AND a.fk_user=u.rowid AND (a.date_end IS NULL OR a.date_end>='".$today."')) ORDER BY u.lastname,u.firstname");
-				$options = array();
-				foreach ($eligible as $u) $options[$u->rowid] = $u->firstname.' '.$u->lastname.' ('.$u->login.')';
-				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
-				print $form->multiselectarray('employees', $options, array(), 0, 0, 'minwidth300');
-				print ' '.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
-				print '<button class="button">'.$langs->trans('Add').'</button></form>';
+			if (!$staff) print '<tr class="oddeven"><td colspan="5" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
+			print '</table></div>';
+		} else {
+			if ($editing) {
+				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="save">';
+				print '<label class="fieldrequired">'.$langs->trans('Label').' <input required maxlength="128" name="label" value="'.dol_escape_htmltag(GETPOSTISSET('label') ? GETPOST('label','alphanohtml') : ($row->label ?? '')).'"></label> ';
+				if (!$used) print $form->selectarray('package', array(0 => $langs->trans('TwHourly'),1 => $langs->trans('TimesheetWeekDailyRateLabel')), GETPOSTISSET('package') ? GETPOSTINT('package') : ($row->day_package ?? 0));
+				else print $langs->trans('TwInUse');
+			}
+			print '<div class="div-table-responsive-no-min"><table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('Day').'</td><td>'.$langs->trans('TimesheetWeekDailyRateMorning').'</td><td>'.$langs->trans('TimesheetWeekDailyRateAfternoon').'</td><td>'.$langs->trans('Total').'</td></tr>';
+			foreach ($days as $n => $key) {
+				print '<tr class="oddeven"><td>'.$langs->trans('TimesheetWeekDay'.$key).'</td>';
+				foreach (array(2*$n,2*$n+1) as $i) {
+					print '<td>';
+					if ($editing && !$used) {
+						$seconds = GETPOSTISSET('part'.$i.'hour') ? 3600*GETPOSTINT('part'.$i.'hour')+60*GETPOSTINT('part'.$i.'min') : 60*(int) $values[$i];
+						$form->select_duration('part'.$i, $seconds, 0, 'text');
+					} else print formatHours($values[$i]/60);
+					print '</td>';
+				}
+				print '<td>'.($editing && !$used ? '–' : formatHours(($values[$i-1]+$values[$i])/60)).'</td></tr>';
+			}
+			if (!$editing || $used) {
+				print '<tr class="liste_total"><td colspan="3">'.$langs->trans('Total').'</td><td>'.formatHours(array_sum($values)/60).'</td></tr>';
+			}
+			print '</table></div>';
+			if ($editing) {
+				print '<div class="center"><input class="button" type="submit" value="'.$langs->trans('Save').'"><a class="button button-cancel" href="'.($id ? $card : $url).'">'.$langs->trans('Cancel').'</a></div></form>';
+			}
+			if ($id) print dol_get_fiche_end();
+			if (!$editing) {
+				print '<div class="tabsAction">';
+				if ($canWrite) print '<a class="butAction" href="'.$url.'?id='.$id.'&action=edit">'.$langs->trans('Modify').'</a>';
+				if ($canDelete && !$used) print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="delete"><button class="butActionDelete" name="confirm" value="yes">'.$langs->trans('Delete').'</button></form>';
+				print '</div>';
+				if ($canAgenda && $user->hasRight('agenda', 'allactions', 'read')) {
+					require_once DOL_DOCUMENT_ROOT.'/core/class/html.formactions.class.php';
+					(new FormActions($db))->showactions($row, 'twformula@timesheetweek', 0, 1, 'listactions', 5);
+				}
 			}
 		}
 	}

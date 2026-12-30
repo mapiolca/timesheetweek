@@ -66,16 +66,26 @@ $db->query("CREATE TABLE test_c_hrm_public_holiday(id INTEGER,entity INTEGER,act
 $db->query("INSERT INTO test_c_hrm_public_holiday VALUES (1,1,1,1,'FR','eastermonday',0,0,0),(2,2,1,1,'X','',0,4,7)");
 foreach (array(1,2) as $id) $db->query("INSERT INTO test_timesheetweek_schedule VALUES (".$id.",1,'A',0,1,'".implode(',', $minutes)."')");
 $service = new TwSchedule($db,1);
-$service->assign(1,1,'2026-01-01');
+class TwFormula {
+	public static array $events = array();
+	public int $entity = 1;
+	public int $id;
+	public function fetch($id) { $this->id = $id; return 1; }
+	public function recordChange(User $actor, string $reason, int $uid, string $date): void {
+		self::$events[] = array($this->id, $reason, $uid, $date);
+	}
+}
+$actor = new User();
+$service->assign($actor, 1,1,'2026-01-01');
 foreach (array(1=>'TwConflict',2=>'TwScheduleError',3=>'TwScheduleError',4=>'TwMismatch') as $uid=>$error) {
 	try {
-		$service->assign($uid,2,'2026-02-01');
+		$service->assign($actor, $uid,2,'2026-02-01');
 		throw new LogicException('Unexpected assignment');
 	} catch (RuntimeException $e) {
 		checkSchedule($e->getMessage() === $error, $error);
 	}
 }
-$service->assign(1,2,'2026-07-01',1);
+$service->assign($actor, 1,2,'2026-07-01',1);
 checkSchedule($service->assignments(1,'2026-06-30','2026-06-30')[0]->date_end === '2026-06-30','transfer ends previous day');
 checkSchedule($service->assignments(1,'2026-07-01','2026-07-01')[0]->fk_schedule === 2,'transfer');
 $live = $service->coverage(1,$week);
@@ -136,10 +146,12 @@ $hooks->doActions(array('context'=>'usercard'),$target,$action,null);
 checkSchedule($trigger->runTrigger('USER_CREATE',$target,$actor,null,$conf) === 1,'assign on creation');
 checkSchedule(count($service->assignments(5,'2027-01-01','2027-01-01')) === 1,'new user');
 $db->query("INSERT INTO test_timesheetweek_schedule VALUES (3,1,'Forfait',1,1,'0,0,0,0,0,0,0,0,0,0,0,0,0,0')");
-$service->assign(3,3,'2026-01-01');
+$service->assign($actor, 3,3,'2026-01-01');
 $daily = $service->coverage(3,$week);
 checkSchedule($daily[$week['Monday']]['minutes'] === 0 && TwSchedule::remaining($daily,array()) === null,'daily-rate excluded');
 $active = $service->assignments(5, '2027-01-15', '2027-01-15')[0];
-$service->assign(5,0,'2027-01-15',(int) $active->rowid);
+$service->assign($actor, 5,0,'2027-01-15',(int) $active->rowid);
 checkSchedule(!$service->assignments(5,'2027-01-15','2027-01-15'), 'end assignment');
+checkSchedule(array_column(TwFormula::$events, 1) === array('Assign','End','Assign','End','Assign','Assign','Assign','End'), 'one event per changed formula');
+checkSchedule(TwFormula::$events[3] === array(2,'End',1,'2027-01-01') && TwFormula::$events[4] === array(1,'Assign',1,'2027-01-01'), 'both sides of user transfer');
 echo "Schedule tests passed (SQLite simulation).\n";

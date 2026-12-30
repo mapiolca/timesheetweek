@@ -1574,6 +1574,14 @@ class ActionsTimesheetweek
 			return 0;
 		}
 
+		if (in_array($elementType, array('twformula', 'twformula@timesheetweek'), true)) {
+			$this->results = array(
+				'module'=>'timesheetweek', 'element'=>'twformula', 'table_element'=>'timesheetweek_schedule',
+				'subelement'=>'twformula', 'classpath'=>'timesheetweek/class', 'classfile'=>'twformula',
+				'classname'=>'TwFormula', 'picto'=>'user', 'parent_element'=>'',
+			);
+			return 0;
+		}
 		if (!in_array($elementType, array('timesheetweek', 'timesheetweek@timesheetweek'), true)) {
 			return 0;
 		}

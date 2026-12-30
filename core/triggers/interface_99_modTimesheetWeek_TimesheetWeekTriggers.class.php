@@ -10,6 +10,8 @@
 require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
 dol_include_once('/timesheetweek/class/timesheetweek.class.php');
 
+require_once __DIR__.'/../../class/twformula.class.php';
+
 /**
  * Trigger class for TimesheetWeek native integrations.
  */
@@ -63,7 +65,7 @@ class InterfaceTimesheetWeekTriggers extends DolibarrTriggers
 					throw new RuntimeException('ErrorForbidden');
 				}
 				$service = new TwSchedule($this->db, (int) $conf->entity);
-				$service->assign((int) $object->id, (int) $value, TwSchedule::effectiveDate(), GETPOSTINT('twprevious'));
+				$service->assign($user, (int) $object->id, (int) $value, TwSchedule::effectiveDate(), GETPOSTINT('twprevious'));
 				return 1;
 			} catch (RuntimeException $e) {
 				$this->error = $e->getMessage();

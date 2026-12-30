@@ -10,6 +10,8 @@ TimesheetWeek ajoute une gestion hebdomadaire des feuilles de temps fidèle à l
 
 Activez GRH et réactivez TimesheetWeek dans chaque entité après mise à jour. Attribuez les droits de lecture des utilisateurs et des formules, puis le droit de gestion aux responsables. La modification depuis la fiche salarié requiert aussi le droit de modifier les utilisateurs. La suppression des formules inutilisées a son propre droit.
 
+La fiche de la formule sépare les horaires et l’onglet **Salariés**. Son compteur indique les affectations en cours. L’historique distingue aussi les périodes terminées et à venir. Pour enregistrer les changements dans **Événements/Agenda**, rechargez le module puis activez dans la configuration native de l’Agenda les trois lignes `TIMESHEETWEEK_SCHEDULE_CREATE`, `TIMESHEETWEEK_SCHEDULE_UPDATE` et `TIMESHEETWEEK_SCHEDULE_DELETE`. UPDATE couvre aussi les affectations, transferts, fins et annulations depuis les deux fiches. Aucun événement antérieur n’est reconstitué.
+
 Dans **GRH → Salariés → Formules de temps de travail**, créez une formule et renseignez les durées des quatorze demi-journées en heures et minutes. Par exemple, quatre jours à 4 h + 4 h et un vendredi à 4 h + 3 h donnent 39 h. Les durées deviennent immuables dès la première affectation. Pour changer le rythme, créez une autre formule.
 
 - Affectez plusieurs salariés disponibles depuis la formule ou choisissez la formule et sa date d’effet à la création du salarié. Depuis sa fiche, un changement clôture la période précédente la veille. Les affectations futures incompatibles doivent être annulées avant un transfert.
