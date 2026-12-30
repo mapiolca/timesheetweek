@@ -1,5 +1,12 @@
 # CHANGELOG MODULE TIMESHEETWEEK FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 2.1.0 (non publiée / unreleased)
+
+- Formules hebdomadaires par demi-journée, affectations datées depuis la formule et la fiche salarié, contrôle du contrat et du forfait jours. / Weekly schedules with dated assignments from either form, contract and daily-rate checks.
+- Priorité des fériés sur les congés et RTT, valorisation distincte des heures travaillées, soumission sans ligne pour les semaines entièrement couvertes et adaptation des relances. / Public holiday priority, separate absence credits, fully covered weeks without time entries and updated reminders.
+- L’approbation conserve un instantané des absences pour les PDF individuels et récapitulatifs. Les anciennes feuilles sans instantané restent calculées à la lecture. / Approval freezes absence data for both PDFs. Older sheets without snapshots are calculated on demand.
+- Réactiver le module par entité pour créer les trois tables, enregistrer le menu, les droits et le hook utilisateur. Attribuer les droits et vérifier le calendrier avant les affectations. / Reactivate per entity to install three tables, menu, permissions and user hook. Grant permissions and verify holidays before assigning employees.
+
 ## 2.0.5 (2026-11-16)
 
 - Empêche les rappels avant leur échéance et les renvois toutes les cinq minutes ; les lancements immédiats natifs respectent la date, le test administrateur reste disponible. / Prevents reminders before their due date and repeated sends every five minutes; native immediate runs respect the date while the administrator test remains available.

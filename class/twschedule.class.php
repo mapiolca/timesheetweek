@@ -1,0 +1,262 @@
+<?php
+require_once __DIR__.'/../lib/timesheetweek.lib.php';
+
+/** Durations in minutes, Monday morning through Sunday afternoon. */
+final class TwSchedule
+{
+	private DoliDB $db;
+	private int $entity;
+
+	public function __construct(DoliDB $db, int $entity)
+	{
+		if ($entity <= 0) {
+			throw new RuntimeException('TwScheduleError');
+		}
+		$this->db = $db;
+		$this->entity = $entity;
+	}
+
+	/** @return list<object> */
+	public function rows(string $sql): array
+	{
+		$result = $this->db->query($sql);
+		if (!$result) {
+			throw new RuntimeException('TwScheduleError');
+		}
+		$rows = array();
+		while (is_object($row = $this->db->fetch_object($result))) {
+			$rows[] = $row;
+		}
+		$this->db->free($result);
+		return $rows;
+	}
+
+	/** @return array<int,string> */
+	public function choices(): array
+	{
+		return array_column($this->rows('SELECT rowid,label FROM '.MAIN_DB_PREFIX.'timesheetweek_schedule WHERE active=1 AND entity='.$this->entity.' ORDER BY label'), 'label', 'rowid');
+	}
+
+	/** @return list<object> */
+	public function assignments(int $uid, string $from, string $to, bool $lock = false): array
+	{
+		return $this->rows('SELECT a.*,s.label,s.day_package,s.durations FROM '.MAIN_DB_PREFIX.'timesheetweek_assignment a JOIN '.MAIN_DB_PREFIX.'timesheetweek_schedule s ON s.entity=a.entity AND s.rowid=a.fk_schedule'
+			.' WHERE a.entity='.$this->entity.' AND a.fk_user='.$uid." AND a.date_start<='".$this->db->escape($to)."' AND (a.date_end IS NULL OR a.date_end>='".$this->db->escape($from)."') ORDER BY a.date_start".($lock ? ' FOR UPDATE' : ''));
+	}
+
+	public static function effectiveDate(): string
+	{
+		$d = GETPOSTINT('tweffectday');
+		$m = GETPOSTINT('tweffectmonth');
+		$y = GETPOSTINT('tweffectyear');
+		if ($y < 1000 || $y > 9999 || !checkdate($m, $d, $y)) {
+			throw new RuntimeException('TwInvalidDate');
+		}
+		return sprintf('%04d-%02d-%02d', $y, $m, $d);
+	}
+
+	/** Caller owns the transaction. Serialize competing assignments on the employee. */
+	public function assign(int $uid, int $id, string $start, int $replace = 0): void
+	{
+		$p = MAIN_DB_PREFIX;
+		$employee = $this->rows("SELECT u.rowid,u.weeklyhours FROM ".$p."user u WHERE u.rowid=".$uid." AND u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".tw_sql_user_has_entity_access('u', (string) $this->entity).' FOR UPDATE')[0] ?? null;
+		if (!$employee || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $start) || !checkdate((int) substr($start, 5, 2), (int) substr($start, 8, 2), (int) $start)) {
+			throw new RuntimeException('TwScheduleError');
+		}
+		$table = $p.'timesheetweek_assignment';
+		if ($id) {
+			$s = $this->rows('SELECT * FROM '.$p.'timesheetweek_schedule WHERE entity='.$this->entity.' AND active=1 AND rowid='.$id.' FOR UPDATE')[0] ?? null;
+			if (!$s || (bool) $s->day_package !== $this->dailyRate($uid)) {
+				throw new RuntimeException('TwScheduleError');
+			}
+			if (!$s->day_package && (float) $employee->weeklyhours > 0 && abs(array_sum(explode(',', $s->durations)) - 60 * (float) $employee->weeklyhours) > 0.01) {
+				throw new RuntimeException('TwMismatch');
+			}
+		}
+		$overlap = $this->assignments($uid, $start, '9999-12-31', true);
+		if ($overlap) {
+			$old = $overlap[0];
+			if (($id && count($overlap) !== 1) || $old->date_start > $start || (int) $old->rowid !== $replace) {
+				throw new RuntimeException('TwConflict');
+			}
+			if ((int) $old->fk_schedule === $id) {
+				return;
+			}
+			if ($old->date_start === $start) {
+				if ($start < date('Y-m-d', dol_now())) {
+					throw new RuntimeException('TwConflict');
+				}
+				$this->write('DELETE FROM '.$table.' WHERE entity='.$this->entity.' AND rowid='.(int) $old->rowid);
+			} else {
+				$this->write("UPDATE ".$table." SET date_end=DATE_SUB('".$start."', INTERVAL 1 DAY) WHERE entity=".$this->entity." AND rowid=".(int) $old->rowid);
+			}
+		} elseif ($replace || !$id) {
+			throw new RuntimeException('TwConflict');
+		}
+		if (!$id) {
+			return;
+		}
+		$this->write("INSERT INTO ".$table." (entity,fk_user,fk_schedule,date_start) VALUES (".$this->entity.",".$uid.",".$id.",'".$start."')");
+	}
+
+	public function write(string $sql): void
+	{
+		if (!$this->db->query($sql)) {
+			throw new RuntimeException('TwScheduleError');
+		}
+	}
+
+	/** @return array<string,string> */
+	public static function dates(int $year, int $week): array
+	{
+		$date = (new DateTimeImmutable())->setISODate($year, $week);
+		$dates = array();
+		for ($i = 0; $i < 7; $i++) {
+			$dates[$date->format('l')] = $date->format('Y-m-d');
+			$date = $date->modify('+1 day');
+		}
+		return $dates;
+	}
+
+	/**
+	 * @param list<object> $leaves Approved intervals only
+	 * @param list<int>|null $minutes Null means no hourly valuation
+	 * @return array{am:string,pm:string,minutes:int,expected:?int,locked:bool,am_minutes:int,pm_minutes:int}
+	 */
+	public static function day(string $date, bool $public, array $leaves, ?array $minutes): array
+	{
+		$offset = ((int) (new DateTimeImmutable($date))->format('N') - 1) * 2;
+		$day = array('am' => '', 'pm' => '', 'minutes' => 0, 'expected' => $minutes === null ? null : $minutes[$offset] + $minutes[$offset+1], 'locked' => false);
+		foreach (array('am', 'pm') as $i => $part) {
+			$duration = $minutes[$offset+$i] ?? 0;
+			$day[$part.'_minutes'] = 0;
+			if ($public) {
+				$day[$part] = 'public_holiday';
+			} elseif ($minutes === null || $duration > 0) {
+				foreach ($leaves as $leave) {
+					$first = substr($leave->date_debut, 0, 10);
+					$last = substr($leave->date_fin, 0, 10);
+					$half = (int) $leave->halfday;
+					if ($date < $first || $date > $last
+						|| (!$i && $date === $first && in_array($half, array(-1, 2), true))
+						|| ($i && $date === $last && in_array($half, array(1, 2), true))) {
+						continue;
+					}
+					$day[$part] = 'leave';
+					if (stripos($leave->type_code.' '.$leave->type_label, 'RTT') !== false) {
+						$day[$part] = 'rtt';
+						break;
+					}
+				}
+			}
+			if ($day[$part] !== '') {
+				$day[$part.'_minutes'] = $duration;
+				$day['minutes'] += $duration;
+			}
+		}
+		$day['locked'] = $public || ($day['am'] && $day['pm']) || ($day['minutes'] > 0 && $day['minutes'] === $day['expected']);
+		return $day;
+	}
+
+	/** @param array<string,string> $dates
+	 * @return array<string,array<string,int|string|bool|null>> Indexed by ISO date
+	 */
+	public function coverage(int $uid, array $dates, int $sheet = 0): array
+	{
+		$dates = array_filter($dates);
+		if (!$dates || !$uid) {
+			return array();
+		}
+		$p = MAIN_DB_PREFIX;
+		if ($sheet) {
+			$row = $this->rows('SELECT c.snapshot FROM '.$p.'timesheetweek_coverage c JOIN '.$p.'timesheet_week w ON w.rowid=c.fk_sheet AND w.entity=c.entity WHERE w.status IN (4,8) AND w.fk_user='.$uid.' AND c.entity='.$this->entity.' AND c.fk_sheet='.$sheet)[0] ?? null;
+			if ($row) {
+				$stored = json_decode($row->snapshot, true);
+				if (!is_array($stored) || count($stored) !== 7 || array_diff($dates, array_keys($stored))) {
+					throw new RuntimeException('TwScheduleError');
+				}
+				return $stored;
+			}
+		}
+		$start = min($dates);
+		$end = max($dates);
+		$assignments = $this->assignments($uid, $start, $end);
+		$leaves = array();
+		if (isModEnabled('holiday')) {
+			if (!class_exists('Holiday')) {
+				require_once DOL_DOCUMENT_ROOT.'/holiday/class/holiday.class.php';
+			}
+			$leaves = $this->rows("SELECT h.date_debut,h.date_fin,h.halfday,t.code type_code,t.label type_label FROM ".$p."holiday h LEFT JOIN ".$p."c_holiday_types t ON t.rowid=h.fk_type"
+				." WHERE h.entity=".$this->entity." AND h.fk_user=".$uid." AND h.statut=".(int) Holiday::STATUS_APPROVED
+				." AND h.date_debut <= '".$this->db->escape($end)." 23:59:59' AND h.date_fin >= '".$this->db->escape($start)."'");
+		}
+		$public = tw_get_public_holiday_map_by_day($this->db, $dates, $this->entity);
+		$result = array();
+		$daily = $assignments && $this->dailyRate($uid);
+		foreach ($dates as $key => $date) {
+			$minutes = null;
+			foreach ($assignments as $a) {
+				if (!$daily && !$a->day_package && $a->date_start <= $date && (!$a->date_end || $a->date_end >= $date)) {
+					if ($minutes !== null || !preg_match('/^[0-9]{1,3}(,[0-9]{1,3}){13}$/D', $a->durations)) {
+						throw new RuntimeException('TwScheduleError');
+					}
+					$minutes = array_map('intval', explode(',', $a->durations));
+				}
+			}
+			$result[$date] = self::day($date, $public[$key], $leaves, $minutes);
+		}
+		return $result;
+	}
+
+	private function dailyRate(int $uid): bool
+	{
+		$u = new User($this->db);
+		if ($u->fetch($uid) <= 0 || $u->fetch_optionals() < 0) {
+			throw new RuntimeException('TwScheduleError');
+		}
+		return !empty($u->array_options['options_lmdb_daily_rate']);
+	}
+
+	/** @param array<string,array<string,int|string|bool|null>> $days */
+	public static function covered(array $days): bool
+	{
+		$total = 0;
+		foreach ($days as $day) {
+			if ($day['expected'] === null || $day['expected'] !== $day['minutes']) {
+				return false;
+			}
+			$total += $day['minutes'];
+		}
+		return count($days) === 7 && $total > 0;
+	}
+
+	/** Unworked minutes by day. Surplus on another day cannot erase a missing entry.
+	 * @param array<string,array<string,int|string|bool|null>> $days
+	 * @param array<string,float> $worked Hours by ISO date
+	 */
+	public static function remaining(array $days, array $worked): ?int
+	{
+		$remaining = 0;
+		foreach ($days as $date => $day) {
+			if ($day['expected'] === null) {
+				return null;
+			}
+			$remaining += max(0, $day['expected'] - $day['minutes'] - (int) round(60 * ($worked[$date] ?? 0)));
+		}
+		return count($days) === 7 ? $remaining : null;
+	}
+
+	/** @param array<string,int|string|bool|null> $day */
+	public static function label(array $day, Translate $langs): string
+	{
+		$labels = array('leave' => 'Leave', 'rtt' => 'Rtt', 'public_holiday' => 'PublicHoliday');
+		$parts = array();
+		foreach (array('am','pm') as $part) {
+			if ($day[$part]) {
+				$text = $langs->trans('TimesheetWeekHolidayPlaceholder'.$labels[$day[$part]]);
+				$parts[] = $day['am'] === $day['pm'] ? $text : $text.' ('.$langs->trans($part === 'am' ? 'TimesheetWeekDailyRateMorning' : 'TimesheetWeekDailyRateAfternoon').')';
+			}
+		}
+		return implode(' / ', array_unique($parts)).($day['minutes'] ? ' '.formatHours($day['minutes']/60) : '');
+	}
+}

@@ -18,8 +18,6 @@ if (!defined('DOL_VERSION')) {
 
 		// Inputs zone/panier bloqués si statut != brouillon
 		$disabledAttr = ($object->status != tw_status('draft')) ? ' disabled' : '';
-		$canOverrideHolidayLock = tw_can_override_holiday_lock($user);
-		$holidayMarkerByDay = tw_get_holiday_markers_by_day($db, $object->fk_user, $weekdates, $langs, !empty($object->entity) ? (int) $object->entity : (int) $conf->entity);
 
 		echo '<div class="div-table-responsive grille-saisie-temps-wrapper">';
 		// EN: Scope the vertical and horizontal centering helper to the specific cells that need alignment (days/zones/baskets/hours/totals).
@@ -75,8 +73,7 @@ echo '<tr class="liste_titre">';
 echo '<td class="col-project-task"></td>';
 foreach ($days as $d) {
 	$dayDisabledAttr = $disabledAttr;
-	$hasLockedLeaveDay = !empty($holidayMarkerByDay[$d]['has_leave']) && empty($holidayMarkerByDay[$d]['is_public_holiday']);
-	if ($object->status == tw_status('draft') && $hasLockedLeaveDay && !$canOverrideHolidayLock) {
+	if ($object->status == tw_status('draft') && !empty($holidayMarkerByDay[$d]['locked']) && !$canOverrideHolidayLock) {
 		$dayDisabledAttr = ' disabled';
 	}
 // EN: Attach the vertical-centering helper to keep both zone selector and meal checkbox aligned.
@@ -177,7 +174,6 @@ $val = '';
 $rateVal = 0;
 $dayPlaceholder = '00:00';
 $hasHolidayDayMarker = !empty($holidayMarkerByDay[$d]['label']);
-$isPublicHolidayLeaveDay = !empty($holidayMarkerByDay[$d]['is_public_holiday']);
 $daySelectEmptyLabel = '';
 $daySelectEmptySelected = ' selected';
 $daySelectEmptyValue = '';
@@ -185,7 +181,7 @@ $daySelectEmptyDisabled = '';
 $daySelectEmptyHidden = '';
 $daySelectEmptyTitle = '';
 $daySelectTitleAttr = '';
-$isHolidayLockedDay = ($object->status == tw_status('draft') && $hasHolidayDayMarker && !$isPublicHolidayLeaveDay && !$canOverrideHolidayLock);
+$isHolidayLockedDay = ($object->status == tw_status('draft') && !empty($holidayMarkerByDay[$d]['locked']) && !$canOverrideHolidayLock);
 if ($hasHolidayDayMarker) {
 	$dayPlaceholder = $holidayMarkerByDay[$d]['label'];
 	$daySelectEmptyLabel = $dayPlaceholder;

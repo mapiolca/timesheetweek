@@ -1465,8 +1465,7 @@ function tw_fetch_public_holiday_rules_for_entity($db, $entityId)
 
 	$resql = $db->query($sql);
 	if (!$resql) {
-		$cache[$entityId] = array();
-		return $cache[$entityId];
+		throw new RuntimeException('TwScheduleError');
 	}
 
 	$rules = array();

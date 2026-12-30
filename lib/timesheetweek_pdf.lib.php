@@ -29,6 +29,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
 require_once DOL_DOCUMENT_ROOT.'/holiday/class/holiday.class.php';
+require_once __DIR__.'/../class/twschedule.class.php';
 
 dol_include_once('/timesheetweek/lib/timesheetweek.lib.php');
 dol_include_once('/timesheetweek/class/timesheetweek.class.php');
@@ -846,103 +847,12 @@ function tw_pdf_compose_status_cell($langs, $status, $approvedBy, $sealedBy, $se
 	return implode('<br />', $parts);
 }
 
-/**
- * EN: Count approved leave, RTT and overlapping public-holiday days for one user over a period.
- * FR: Compte les jours de congés, RTT et jours fériés recouvrants pour un utilisateur sur une période.
- *
- * @param DoliDB $db         Database handler
- * @param int    $userId     Target user identifier
- * @param string $startDate  Period start date (Y-m-d)
- * @param string $endDate    Period end date (Y-m-d)
- * @param int    $entityId   Timesheet entity identifier
- * @return array{leave_days:float,rtt_days:float,public_holiday_days:float}
- */
-function tw_pdf_count_holiday_days_for_period($db, $userId, $startDate, $endDate, $entityId = 0)
+/** @param array<string,mixed> $values Aggregated days and minutes for a week or employee. */
+function tw_pdf_absence_cell(array $values, string $type, Translate $langs): string
 {
-	static $cache = array();
-
-	$userId = (int) $userId;
-	$startDate = (string) $startDate;
-	$endDate = (string) $endDate;
-	$entityId = (int) $entityId;
-	if ($userId <= 0 || empty($startDate) || empty($endDate) || !isModEnabled('holiday')) {
-		return array('leave_days' => 0.0, 'rtt_days' => 0.0, 'public_holiday_days' => 0.0);
-	}
-
-	$cacheKey = $userId.'|'.$startDate.'|'.$endDate.'|'.$entityId;
-	if (isset($cache[$cacheKey])) {
-		return $cache[$cacheKey];
-	}
-
-	$sql = "SELECT h.date_debut, h.date_fin, h.halfday, t.code AS type_code, t.label AS type_label";
-	$sql .= " FROM ".MAIN_DB_PREFIX."holiday AS h";
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."c_holiday_types AS t ON t.rowid = h.fk_type";
-	$sql .= " WHERE h.entity IN (".getEntity('holiday').")";
-	$sql .= " AND h.fk_user = ".$userId;
-	$sql .= " AND h.statut = ".Holiday::STATUS_APPROVED;
-	$sql .= " AND h.date_debut <= '".$db->escape($endDate)." 23:59:59'";
-	$sql .= " AND h.date_fin >= '".$db->escape($startDate)." 00:00:00'";
-
-	$resql = $db->query($sql);
-	if (!$resql) {
-		$cache[$cacheKey] = array('leave_days' => 0.0, 'rtt_days' => 0.0, 'public_holiday_days' => 0.0);
-		return $cache[$cacheKey];
-	}
-
-	$leaveDays = 0.0;
-	$rttDays = 0.0;
-	$publicHolidayDays = 0.0;
-	while ($obj = $db->fetch_object($resql)) {
-		$startTs = strtotime((string) $obj->date_debut);
-		$endTs = strtotime((string) $obj->date_fin);
-		if ($startTs === false || $endTs === false) {
-			continue;
-		}
-
-		$currentDate = date('Y-m-d', $startTs);
-		$lastDate = date('Y-m-d', $endTs);
-		$halfdayCode = (int) $obj->halfday;
-		$typeCode = strtoupper(trim((string) $obj->type_code));
-		$typeLabel = strtoupper(trim((string) $obj->type_label));
-		$isRtt = (strpos($typeCode, 'RTT') !== false || strpos($typeLabel, 'RTT') !== false);
-		while ($currentDate <= $lastDate) {
-			if ($currentDate >= $startDate && $currentDate <= $endDate) {
-				$dayValue = 1.0;
-				$isStartDay = ($currentDate === date('Y-m-d', $startTs));
-				$isEndDay = ($currentDate === date('Y-m-d', $endTs));
-
-				if ($isStartDay && $isEndDay) {
-					if ($halfdayCode === 1 || $halfdayCode === -1) {
-						$dayValue = 0.5;
-					}
-				} else {
-					if ($isStartDay && ($halfdayCode === -1 || $halfdayCode === 2)) {
-						$dayValue -= 0.5;
-					}
-					if ($isEndDay && ($halfdayCode === 1 || $halfdayCode === 2)) {
-						$dayValue -= 0.5;
-					}
-				}
-
-				if ($dayValue > 0) {
-					$isPublicHoliday = ($entityId > 0 && tw_is_public_holiday_for_entity($db, $currentDate, $entityId));
-					$splitDays = tw_split_leave_day_value($dayValue, $isRtt, $isPublicHoliday);
-					$leaveDays += (float) $splitDays['leave_days'];
-					$rttDays += (float) $splitDays['rtt_days'];
-					$publicHolidayDays += (float) $splitDays['public_holiday_days'];
-				}
-			}
-			$currentDate = date('Y-m-d', strtotime($currentDate.' +1 day'));
-		}
-	}
-	$db->free($resql);
-
-	$cache[$cacheKey] = array(
-		'leave_days' => (float) price2num((string) $leaveDays, 'MT'),
-		'rtt_days' => (float) price2num((string) $rttDays, 'MT'),
-		'public_holiday_days' => (float) price2num((string) $publicHolidayDays, 'MT')
-	);
-	return $cache[$cacheKey];
+	$days = tw_format_days_decimal((float) $values[$type.'_days'], $langs);
+	$minutes = (int) ($values[$type.'_minutes'] ?? 0);
+	return $days.($minutes ? ' ('.formatHours($minutes / 60).')' : '');
 }
 
 /**
@@ -1019,7 +929,7 @@ function tw_collect_summary_data($db, array $timesheetIds, User $user, $permRead
 		$targetUserId = (int) $row->fk_user;
 		$rowEntityId = !empty($row->entity) ? (int) $row->entity : 0;
 		$canRead = tw_user_has_timesheet_read_entity_access($db, $targetUserId, $rowEntityId)
-			&& tw_can_act_on_user($targetUserId, $permReadOwn, $permReadChild, ($permReadAll || !empty($user->admin)), $user);
+			&& tw_can_act_on_user($targetUserId, $permReadOwn, $permReadChild, $permReadAll, $user);
 		if (!$canRead) {
 			$errors[] = 'TimesheetWeekSummaryUnauthorizedSheet';
 			continue;
@@ -1125,10 +1035,22 @@ function tw_collect_summary_data($db, array $timesheetIds, User $user, $permRead
 			'sealed_on' => $sealedOn,
 			'status' => $status
 			);
-			$holidayDayCounters = tw_pdf_count_holiday_days_for_period($db, $targetUserId, $weekStart->format('Y-m-d'), $weekEnd->format('Y-m-d'), $rowEntityId);
-			$record['leave_days'] = isset($holidayDayCounters['leave_days']) ? (float) $holidayDayCounters['leave_days'] : 0.0;
-			$record['rtt_days'] = isset($holidayDayCounters['rtt_days']) ? (float) $holidayDayCounters['rtt_days'] : 0.0;
-			$record['public_holiday_days'] = isset($holidayDayCounters['public_holiday_days']) ? (float) $holidayDayCounters['public_holiday_days'] : 0.0;
+			$days = (new TwSchedule($db, $rowEntityId))->coverage($targetUserId, TwSchedule::dates($year, $week), (int) $row->rowid);
+			foreach (array('leave','rtt','public_holiday') as $type) {
+				$record[$type.'_minutes'] = 0;
+				foreach ($days as $day) {
+					if ($day['expected'] === 0) {
+						continue;
+					}
+					foreach (array('am','pm') as $half) {
+						if ($day[$half] === $type) {
+							$record[$type.'_days'] += 0.5;
+							$record[$type.'_minutes'] += $day[$half.'_minutes'];
+						}
+					}
+				}
+				$dataset[$targetUserId]['totals'][$type.'_minutes'] = ($dataset[$targetUserId]['totals'][$type.'_minutes'] ?? 0) + $record[$type.'_minutes'];
+			}
 
 		$dataset[$targetUserId]['records'][] = $record;
 		$dataset[$targetUserId]['totals']['total_hours'] += $record['total_hours'];
@@ -1196,7 +1118,11 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 		$langs->load('companies');
 	}
 
-	$dataResult = tw_collect_summary_data($db, $timesheetIds, $user, $permReadOwn, $permReadChild, $permReadAll);
+	try {
+		$dataResult = tw_collect_summary_data($db, $timesheetIds, $user, $permReadOwn, $permReadChild, $permReadAll);
+	} catch (RuntimeException | JsonException $e) {
+		return array('success' => false, 'errors' => array($langs->trans('TwScheduleError')));
+	}
 	$rawWarnings = !empty($dataResult['errors']) ? $dataResult['errors'] : array();
 	$warnings = array();
 	foreach ($rawWarnings as $warn) {
@@ -1528,13 +1454,13 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 					$statusCell
 				);
 				if ($showLeaveDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['leave_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'leave', $langs)));
 				}
 				if ($showRttDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['rtt_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'rtt', $langs)));
 				}
 				if ($showPublicHolidayDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['public_holiday_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'public_holiday', $langs)));
 				}
 				$recordRows[] = $rowData;
 			} else {
@@ -1554,13 +1480,13 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 					$statusCell
 				);
 				if ($showLeaveDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['leave_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'leave', $langs)));
 				}
 				if ($showRttDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['rtt_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'rtt', $langs)));
 				}
 				if ($showPublicHolidayDaysColumn) {
-					array_splice($rowData, count($rowData) - 1, 0, array(tw_format_days_decimal((float) $record['public_holiday_days'], $langs)));
+					array_splice($rowData, count($rowData) - 1, 0, array(tw_pdf_absence_cell($record, 'public_holiday', $langs)));
 				}
 				$recordRows[] = $rowData;
 			}
@@ -1576,13 +1502,13 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 				''
 			);
 			if ($showLeaveDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['leave_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'leave', $langs)));
 			}
 			if ($showRttDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['rtt_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'rtt', $langs)));
 			}
 			if ($showPublicHolidayDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['public_holiday_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'public_holiday', $langs)));
 			}
 		} else {
 			$totalsRow = array(
@@ -1601,13 +1527,13 @@ function tw_generate_summary_pdf($db, $conf, $langs, User $user, array $timeshee
 				''
 			);
 			if ($showLeaveDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['leave_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'leave', $langs)));
 			}
 			if ($showRttDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['rtt_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'rtt', $langs)));
 			}
 			if ($showPublicHolidayDaysColumn) {
-				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_format_days_decimal((float) $totals['public_holiday_days'], $langs)));
+				array_splice($totalsRow, count($totalsRow) - 1, 0, array(tw_pdf_absence_cell($totals, 'public_holiday', $langs)));
 			}
 		}
 

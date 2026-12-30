@@ -4,7 +4,19 @@
 
 TimesheetWeek ajoute une gestion hebdomadaire des feuilles de temps fidèle à l'expérience Dolibarr. Le module renforce les cycles de validation, propose des compteurs opérationnels (zones, paniers, heures supplémentaires) et respecte les standards graphiques pour les écrans administratifs et les modèles de documents.
 
-**Version actuelle : 2.0.5 — Dolibarr 20+ et PHP 8.0+.**
+**Version actuelle : 2.1.0 — Dolibarr 20+ et PHP 8.0+.**
+
+### Formules de temps de travail (2.1.0, en préparation)
+
+Activez GRH et réactivez TimesheetWeek dans chaque entité après mise à jour. Attribuez les droits de lecture des utilisateurs et des formules, puis le droit de gestion aux responsables. La modification depuis la fiche salarié requiert aussi le droit de modifier les utilisateurs. La suppression des formules inutilisées a son propre droit.
+
+Dans **GRH → Salariés → Formules de temps de travail**, créez une formule et renseignez les durées des quatorze demi-journées en heures et minutes. Par exemple, quatre jours à 4 h + 4 h et un vendredi à 4 h + 3 h donnent 39 h. Les durées deviennent immuables dès la première affectation. Pour changer le rythme, créez une autre formule.
+
+- Affectez plusieurs salariés disponibles depuis la formule ou choisissez la formule et sa date d’effet à la création du salarié. Depuis sa fiche, un changement clôture la période précédente la veille. Les affectations futures incompatibles doivent être annulées avant un transfert.
+- Le régime « Contrat forfait jour » existant reste déterminant. Seule une formule de forfait jours lui convient, sans valorisation horaire. Une durée RH positive incompatible avec une formule horaire bloque son affectation. Si elle manque, vérifiez le contrat avant utilisation.
+- Chaque férié actif du dictionnaire applicable au pays et à l’entité est considéré comme chômé. Il prime sur les congés et RTT approuvés. Vérifiez le calendrier avant mise en service. Les absences ne créent aucun temps de projet et ne changent ni les soldes RH ni la règle des heures supplémentaires.
+- La feuille et les PDF utilisent les durées prévues. Le reste à justifier se calcule jour par jour pour une semaine entièrement planifiée. Une semaine intégralement couverte par des absences peut être soumise sans pointage. La relance planifiée ignore une semaine couverte ou complétée, sur la semaine ISO de son échéance. Le test manuel reste disponible.
+- L’approbation fige le calendrier de la semaine. Le retour en brouillon réactive le calcul. Les feuilles historiques sans instantané utilisent les informations disponibles à la consultation. Aucune affectation historique n’est inventée.
 
 ### Nouveautés de la version 2.0.5
 
@@ -63,7 +75,7 @@ TimesheetWeek ajoute une gestion hebdomadaire des feuilles de temps fidèle à l
 ### Mise à niveau depuis la version 1.8.3
 
 1. Sauvegardez la base de données et le répertoire documentaire Dolibarr.
-2. Déployez les fichiers de TimesheetWeek 2.0.5 à la place de l'ancienne version.
+2. Déployez les fichiers de TimesheetWeek 2.1.0 à la place de l'ancienne version.
 3. Désactivez puis réactivez le module afin d'exécuter les migrations idempotentes, sans supprimer les réglages existants.
 4. Consultez l'onglet **Compatibilité** et vérifiez les diagnostics proposés.
 5. Contrôlez dans les pages natives **Agenda** et **Notifications** que les événements, destinataires et modèles attendus sont toujours configurés.
@@ -89,7 +101,15 @@ Les fichiers de traduction sont disponibles dans `langs/en_US`, `langs/fr_FR`, `
 
 TimesheetWeek delivers weekly timesheet management that follows Dolibarr design guidelines. It enhances approval workflows, exposes operational counters (zones, meal allowances, overtime) and keeps the administration area consistent with native modules.
 
-**Current version: 2.0.5 — Dolibarr 20+ and PHP 8.0+.**
+**Current version: 2.1.0 — Dolibarr 20+ and PHP 8.0+.**
+
+### Work schedules (2.1.0, unreleased)
+
+Enable HR and reactivate TimesheetWeek for each entity. Grant user and schedule read permissions, then grant schedule management to HR staff. Editing from the employee card also requires user write access. Only unused schedules can be deleted with the dedicated permission.
+
+Under **HR → Employees → Work schedules**, enter morning and afternoon durations for each day. Assign available employees in bulk or choose a schedule and effective date on the user form. A transfer ends the previous assignment the day before. Create another schedule to change durations after first use. Check positive weekly contract hours for consistency. The existing daily-rate flag requires a daily-rate schedule without hourly credits.
+
+Active public holidays for the entity and country are treated as non-working and take precedence over approved leave and RTT. Review the dictionary before rollout. Credited hours remain separate from project time, overtime and leave balances. A fully scheduled week covered by absences can be submitted without time entries. Scheduled reminders skip completed weeks, using the due date’s ISO week. Approval freezes coverage for individual and summary PDFs. Drafts and older records without a snapshot use the available calendar.
 
 ### What's new in version 2.0.5
 
@@ -150,7 +170,7 @@ TimesheetWeek delivers weekly timesheet management that follows Dolibarr design 
 ### Upgrading from version 1.8.3
 
 1. Back up the Dolibarr database and document directory.
-2. Deploy the TimesheetWeek 2.0.5 files over the previous version.
+2. Deploy the TimesheetWeek 2.1.0 files over the previous version.
 3. Disable and re-enable the module to run its idempotent migrations without deleting existing settings.
 4. Open the **Compatibility** tab and review the reported diagnostics.
 5. Check the native **Agenda** and **Notifications** pages to confirm that the expected events, recipients and templates remain configured.

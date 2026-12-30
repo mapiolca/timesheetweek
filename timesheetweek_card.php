@@ -263,182 +263,6 @@ function tw_get_daily_rate_hours_map($useQuarterDayDailyContract)
 	return $map;
 }
 
-/**
-* EN: Check if current user can unlock day columns that are marked as approved leave.
-* FR: Vérifie si l'utilisateur courant peut déverrouiller les colonnes marquées en congé approuvé.
-*
-* @param User $user Current user / Utilisateur courant
-* @return bool      True when leave lock override is allowed / Vrai si le déverrouillage est autorisé
-*/
-function tw_can_override_holiday_lock(User $user)
-{
-	return $user->hasRight('timesheetweek', 'disableownholiday')
-		|| $user->hasRight('timesheetweek', 'disablechildholiday')
-		|| $user->hasRight('timesheetweek', 'disableallholiday');
-}
-
-/**
-* EN: Build per-day leave placeholders for the selected user and week.
-* FR: Construit les placeholders de congés par jour pour l'utilisateur et la semaine sélectionnés.
-*
-* @param DoliDB     $db        Database handler / Gestionnaire de base de données
-* @param int        $userId    Target user identifier / Identifiant utilisateur ciblé
-* @param array      $weekdates ISO dates by day name / Dates ISO indexées par nom de jour
-* @param Translate  $langs     Translator instance / Instance de traduction
-* @return array<string,string> Placeholder by day key / Placeholder par clé de jour
-*/
-function tw_get_holiday_placeholders_by_day(DoliDB $db, $userId, array $weekdates, Translate $langs)
-{
-	$placeholders = array();
-	foreach ($weekdates as $dayKey => $isoDate) {
-		$placeholders[$dayKey] = '';
-	}
-
-	$userId = (int) $userId;
-	if ($userId <= 0 || empty($weekdates) || !isModEnabled('holiday')) {
-		return $placeholders;
-	}
-
-	$weekStart = min(array_values($weekdates));
-	$weekEnd = max(array_values($weekdates));
-	if (empty($weekStart) || empty($weekEnd)) {
-		return $placeholders;
-	}
-
-	$sql = "SELECT h.date_debut, h.date_fin, h.halfday, t.code AS type_code, t.label AS type_label";
-	$sql .= " FROM ".MAIN_DB_PREFIX."holiday AS h";
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."c_holiday_types AS t ON t.rowid = h.fk_type";
-	$sql .= " WHERE h.entity IN (".getEntity('holiday').")";
-	$sql .= " AND h.fk_user = ".$userId;
-	$sql .= " AND h.statut = ".Holiday::STATUS_APPROVED;
-	$sql .= " AND h.date_debut <= '".$db->escape($weekEnd)." 23:59:59'";
-	$sql .= " AND h.date_fin >= '".$db->escape($weekStart)." 00:00:00'";
-
-	$resql = $db->query($sql);
-	if (!$resql) {
-		return $placeholders;
-	}
-
-	while ($obj = $db->fetch_object($resql)) {
-		$startTs = strtotime((string) $obj->date_debut);
-		$endTs = strtotime((string) $obj->date_fin);
-		if ($startTs === false || $endTs === false) {
-			continue;
-		}
-
-		$isRtt = false;
-		$typeCode = strtoupper(trim((string) $obj->type_code));
-		$typeLabel = strtoupper(trim((string) $obj->type_label));
-		if (strpos($typeCode, 'RTT') !== false || strpos($typeLabel, 'RTT') !== false) {
-			$isRtt = true;
-		}
-		$placeholderValue = $isRtt ? $langs->trans('TimesheetWeekHolidayPlaceholderRtt') : $langs->trans('TimesheetWeekHolidayPlaceholderLeave');
-
-		foreach ($weekdates as $dayKey => $isoDate) {
-			if (empty($isoDate)) {
-				continue;
-			}
-			$dayStartTs = strtotime($isoDate.' 00:00:00');
-			$dayEndTs = strtotime($isoDate.' 23:59:59');
-			if ($dayStartTs === false || $dayEndTs === false) {
-				continue;
-			}
-			if ($startTs <= $dayEndTs && $endTs >= $dayStartTs) {
-				$placeholders[$dayKey] = $placeholderValue;
-			}
-		}
-	}
-	$db->free($resql);
-
-	return $placeholders;
-}
-
-/**
-* EN: Build per-day leave/public-holiday markers for the selected user and week.
-* FR: Construit les marqueurs congés/jours fériés par jour pour l'utilisateur et la semaine sélectionnés.
-*
-* @param DoliDB     $db        Database handler / Gestionnaire de base de données
-* @param int        $userId    Target user identifier / Identifiant utilisateur ciblé
-* @param array      $weekdates ISO dates by day name / Dates ISO indexées par nom de jour
-* @param Translate  $langs     Translator instance / Instance de traduction
-* @param int        $entityId  Timesheet entity / Entité de la feuille
-* @return array<string,array{label:string,has_leave:bool,is_public_holiday:bool}>
-*/
-function tw_get_holiday_markers_by_day(DoliDB $db, $userId, array $weekdates, Translate $langs, $entityId)
-{
-	$markers = array();
-	foreach ($weekdates as $dayKey => $isoDate) {
-		$markers[$dayKey] = array('label' => '', 'has_leave' => false, 'is_public_holiday' => false);
-	}
-
-	$userId = (int) $userId;
-	if ($userId <= 0 || empty($weekdates) || !isModEnabled('holiday')) {
-		return $markers;
-	}
-
-	$publicHolidayByDay = tw_get_public_holiday_map_by_day($db, $weekdates, $entityId);
-	$weekStart = min(array_values($weekdates));
-	$weekEnd = max(array_values($weekdates));
-	if (empty($weekStart) || empty($weekEnd)) {
-		return $markers;
-	}
-
-	$sql = "SELECT h.date_debut, h.date_fin, h.halfday, t.code AS type_code, t.label AS type_label";
-	$sql .= " FROM ".MAIN_DB_PREFIX."holiday AS h";
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."c_holiday_types AS t ON t.rowid = h.fk_type";
-	$sql .= " WHERE h.entity IN (".getEntity('holiday').")";
-	$sql .= " AND h.fk_user = ".$userId;
-	$sql .= " AND h.statut = ".Holiday::STATUS_APPROVED;
-	$sql .= " AND h.date_debut <= '".$db->escape($weekEnd)." 23:59:59'";
-	$sql .= " AND h.date_fin >= '".$db->escape($weekStart)." 00:00:00'";
-
-	$resql = $db->query($sql);
-	if (!$resql) {
-		return $markers;
-	}
-
-	while ($obj = $db->fetch_object($resql)) {
-		$startTs = strtotime((string) $obj->date_debut);
-		$endTs = strtotime((string) $obj->date_fin);
-		if ($startTs === false || $endTs === false) {
-			continue;
-		}
-
-		$isRtt = false;
-		$typeCode = strtoupper(trim((string) $obj->type_code));
-		$typeLabel = strtoupper(trim((string) $obj->type_label));
-		if (strpos($typeCode, 'RTT') !== false || strpos($typeLabel, 'RTT') !== false) {
-			$isRtt = true;
-		}
-		$placeholderValue = $isRtt ? $langs->trans('TimesheetWeekHolidayPlaceholderRtt') : $langs->trans('TimesheetWeekHolidayPlaceholderLeave');
-
-		foreach ($weekdates as $dayKey => $isoDate) {
-			if (empty($isoDate)) {
-				continue;
-			}
-			$dayStartTs = strtotime($isoDate.' 00:00:00');
-			$dayEndTs = strtotime($isoDate.' 23:59:59');
-			if ($dayStartTs === false || $dayEndTs === false) {
-				continue;
-			}
-			if ($startTs <= $dayEndTs && $endTs >= $dayStartTs) {
-				$markers[$dayKey]['label'] = $placeholderValue;
-				$markers[$dayKey]['has_leave'] = true;
-			}
-		}
-	}
-	$db->free($resql);
-
-	foreach ($markers as $dayKey => $marker) {
-		if (!empty($marker['has_leave']) && !empty($publicHolidayByDay[$dayKey])) {
-			$markers[$dayKey]['label'] = $langs->trans('TimesheetWeekHolidayPlaceholderPublicHoliday');
-			$markers[$dayKey]['is_public_holiday'] = true;
-		}
-	}
-
-	return $markers;
-}
-
 // ---- Permissions (nouveau modèle) ----
 $permRead          = $user->hasRight('timesheetweek','read');
 $permReadChild     = $user->hasRight('timesheetweek','readChild');
@@ -754,8 +578,17 @@ if (!tw_can_act_on_user($object->fk_user, $permWrite, $permWriteChild, $permWrit
 $employeeInfoDaily = tw_get_employee_with_daily_rate($db, $object->fk_user);
 $isDailyRateEmployee = $employeeInfoDaily['is_daily_rate'];
 
+try {
+	$saveDays = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, TwSchedule::dates((int) $object->year, (int) $object->week));
+} catch (RuntimeException $e) {
+	setEventMessages($langs->trans('TwScheduleError'), null, 'errors');
+	header('Location: '.$_SERVER['PHP_SELF'].'?id='.(int) $object->id);
+	exit;
+}
 $db->begin();
-
+$overrideDays = $user->hasRight('timesheetweek', 'disableallholiday')
+	|| ((int) $object->fk_user === (int) $user->id && $user->hasRight('timesheetweek', 'disableownholiday'))
+	|| ($user->hasRight('timesheetweek', 'disablechildholiday') && in_array((int) $object->fk_user, array_map('intval', $user->getAllChildIds()), true));
 $map = array("Monday"=>0,"Tuesday"=>1,"Wednesday"=>2,"Thursday"=>3,"Friday"=>4,"Saturday"=>5,"Sunday"=>6);
 $processed = 0;
 // EN: Mirror the front-end quarter-day mapping when converting select choices into stored hours.
@@ -791,6 +624,9 @@ $h = (float) str_replace(',', '.', $hoursStr);
 			$dto->modify('+'.$map[$day].' day');
 			$datestr = $dto->format('Y-m-d');
 
+			if (!$overrideDays && !empty($saveDays[$datestr]['locked'])) {
+				continue;
+			}
 			$zone = (int) GETPOST('zone_'.$day, 'int');
 			$meal = GETPOST('meal_'.$day) ? 1 : 0;
 
@@ -901,7 +737,14 @@ if ($action === 'submit' && $id > 0) {
 		$o = $db->fetch_object($resSum);
 		$totalHours = (float) $o->sh;
 	}
-	if ($totalHours <= 0) {
+	try {
+		$submitDays = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, TwSchedule::dates((int) $object->year, (int) $object->week));
+	} catch (RuntimeException $e) {
+		setEventMessages($langs->trans('TwScheduleError'), null, 'errors');
+		header('Location: '.$_SERVER['PHP_SELF'].'?id='.(int) $object->id);
+		exit;
+	}
+	if ($totalHours <= 0 && !TwSchedule::covered($submitDays)) {
 		setEventMessages($langs->trans("NoHoursToSubmit"), null, 'errors');
 		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
 		exit;
@@ -1787,6 +1630,42 @@ $hasLegacyHalfDayDailyRate = true;
 				}
 		}
 
+		$canOverrideHolidayLock = $user->hasRight('timesheetweek', 'disableallholiday')
+			|| ((int) $object->fk_user === (int) $user->id && $user->hasRight('timesheetweek', 'disableownholiday'))
+			|| ($user->hasRight('timesheetweek', 'disablechildholiday') && in_array((int) $object->fk_user, array_map('intval', $user->getAllChildIds()), true));
+		$holidayMarkerByDay = array();
+		try {
+			$coverage = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, $weekdates, (int) $object->id);
+			$details = array();
+			foreach ($weekdates as $key => $date) {
+				if (!isset($coverage[$date])) {
+					continue;
+				}
+				$marker = $coverage[$date];
+				$marker['label'] = TwSchedule::label($marker, $langs);
+				$holidayMarkerByDay[$key] = $marker;
+				if ($marker['label'] !== '') {
+					$details[] = dol_print_date(dol_stringtotime($date), 'day').' · '.dol_escape_htmltag($marker['label']);
+				}
+			}
+			$worked = array();
+			foreach ($hoursBy as $entries) {
+				foreach ($entries as $date => $hours) {
+					$worked[$date] = ($worked[$date] ?? 0) + (float) $hours;
+				}
+			}
+			$remaining = TwSchedule::remaining($coverage, $worked);
+			if ($remaining !== null) {
+				$details[] = $langs->trans('TwAbsenceHours').' '.formatHours(array_sum(array_column($coverage, 'minutes'))/60);
+				$details[] = $langs->trans('TwRemaining').' '.formatHours($remaining/60);
+			}
+			if ($details) {
+				print '<div class="info">'.implode(' &nbsp; | &nbsp; ', $details).'</div>';
+			}
+		} catch (RuntimeException $e) {
+			print '<div class="error">'.$langs->trans('TwScheduleError').'</div>';
+		}
+
 		if (!empty($tasks)) {
 				// EN: Define closed statuses dynamically to remain compatible across Dolibarr versions.
 				// FR: Définit dynamiquement les statuts clos pour rester compatible entre versions de Dolibarr.
@@ -1904,7 +1783,7 @@ $hasLegacyHalfDayDailyRate = true;
 						// FR: Compte les lignes uniquement dans les entités autorisées avant d'autoriser la soumission.
 						$rescnt = $db->query("SELECT COUNT(*) as nb FROM ".MAIN_DB_PREFIX."timesheet_week_line WHERE fk_timesheet_week=".(int)$object->id." AND entity IN (".getEntity('timesheetweek').")");
 						if ($rescnt) { $o=$db->fetch_object($rescnt); $nbLines=(int)$o->nb; }
-						if ($nbLines > 0 && tw_can_act_on_user($object->fk_user, $permWrite, $permWriteChild, $permWriteAll, $user)) {
+						if (($nbLines > 0 || TwSchedule::covered($coverage ?? array())) && tw_can_act_on_user($object->fk_user, $permWrite, $permWriteChild, $permWriteAll, $user)) {
 								$buttonUrl = $_SERVER["PHP_SELF"].'?id='.$object->id.'&action=submit&token='.$token;
 								if ($isMobileLayout) {
 									echo dolGetButtonTitle($langs->trans('Submit'), '', 'fa fa-paper-plane', $buttonUrl, '', 1, array('forcenohideoftext' => 1, 'morecss' => 'tw-mobile-action tw-mobile-action-submit'));

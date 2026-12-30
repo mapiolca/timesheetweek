@@ -7,6 +7,7 @@
 */
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/commonobject.class.php';
+require_once __DIR__.'/twschedule.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
@@ -1006,6 +1007,12 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			return -1;
 		}
 
+		if (!$this->db->query('DELETE FROM '.MAIN_DB_PREFIX.'timesheetweek_coverage WHERE entity='.(int) $this->entity.' AND fk_sheet='.(int) $this->id)) {
+			$this->db->rollback();
+			$this->error = 'TwScheduleError';
+			return -1;
+		}
+
 		$dl = "DELETE FROM ".MAIN_DB_PREFIX."timesheet_week_line WHERE fk_timesheet_week=".(int) $this->id;
 		// EN: Secure the cascade deletion to the permitted entities only.
 		// FR: Sécurise la suppression en cascade aux seules entités autorisées.
@@ -1049,6 +1056,19 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 		}
 		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $entry['date'])) {
 			$this->error = 'ErrorBadParameters';
+			return -1;
+		}
+
+		try {
+			$day = (new TwSchedule($this->db, (int) $this->entity))->coverage((int) $this->fk_user, array($entry['date']));
+			if (!empty($day[$entry['date']]['locked']) && !$user->hasRight('timesheetweek', 'disableallholiday')
+				&& !((int) $this->fk_user === (int) $user->id && $user->hasRight('timesheetweek', 'disableownholiday'))
+				&& !($user->hasRight('timesheetweek', 'disablechildholiday') && in_array((int) $this->fk_user, array_map('intval', $user->getAllChildIds()), true))) {
+				$this->error = 'ErrorForbidden';
+				return -1;
+			}
+		} catch (RuntimeException $e) {
+			$this->error = $e->getMessage();
 			return -1;
 		}
 
@@ -1265,14 +1285,23 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			$this->error = 'BadStatusForSubmit';
 			return -1;
 		}
-		if (!$this->hasAtLeastOneLine()) {
+		try {
+			$days = (new TwSchedule($this->db, (int) $this->entity))->coverage((int) $this->fk_user, TwSchedule::dates((int) $this->year, (int) $this->week));
+		} catch (RuntimeException $e) {
+			$this->error = $e->getMessage();
+			return -1;
+		}
+		if (!$this->hasAtLeastOneLine() && !TwSchedule::covered($days)) {
 			$this->error = 'NoLineToSubmit';
 			return -2;
 		}
 
-		$this->db->begin();
+		if (!$this->db->begin()) {
+			$this->error = 'TwScheduleError';
+			return -1;
+		}
 
-		$contractHours = 35.0;
+		$contractHours = TwSchedule::remaining($days, array()) !== null ? array_sum(array_column($days, 'expected')) / 60 : 35.0;
 		$employeeContract = new User($this->db);
 		if ($employeeContract->fetch($this->fk_user) > 0 && !empty($employeeContract->weeklyhours)) {
 			$contractHours = (float) $employeeContract->weeklyhours;
@@ -1358,7 +1387,12 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			return -1;
 		}
 
-		$this->db->commit();
+		if (!$this->db->commit()) {
+			$this->db->rollback();
+			$this->releaseDefinitiveRefLock($numberingLockName);
+			$this->error = 'TwScheduleError';
+			return -1;
+		}
 		$this->releaseDefinitiveRefLock($numberingLockName);
 		return 1;
 	}
@@ -1460,7 +1494,24 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			return -1;
 		}
 
-		$this->db->begin();
+		if (!$this->db->begin()) {
+			$this->error = 'TwScheduleError';
+			return -1;
+		}
+
+		// Freeze the approved classification and minutes, including days without tasks.
+		try {
+			$schedule = new TwSchedule($this->db, (int) $this->entity);
+			$days = $schedule->coverage((int) $this->fk_user, TwSchedule::dates((int) $this->year, (int) $this->week));
+			if (!$this->hasAtLeastOneLine() && !TwSchedule::covered($days)) {
+				throw new RuntimeException('NoLineToSubmit');
+			}
+			$schedule->write("INSERT INTO ".MAIN_DB_PREFIX."timesheetweek_coverage (entity,fk_sheet,snapshot) VALUES (".(int) $this->entity.",".(int) $this->id.",'".$this->db->escape(json_encode($days, JSON_THROW_ON_ERROR))."') ON DUPLICATE KEY UPDATE snapshot=VALUES(snapshot)");
+		} catch (RuntimeException $e) {
+			$this->db->rollback();
+			$this->error = $e->getMessage();
+			return -1;
+		}
 
 		// Set validator if different
 		$setvalid = '';
@@ -1511,7 +1562,11 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			return -1;
 		}
 
-		$this->db->commit();
+		if (!$this->db->commit()) {
+			$this->db->rollback();
+			$this->error = 'TwScheduleError';
+			return -1;
+		}
 		return 1;
 	}
 

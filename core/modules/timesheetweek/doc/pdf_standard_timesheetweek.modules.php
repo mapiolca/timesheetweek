@@ -245,7 +245,7 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 		
 		// EN: Abort if the source timesheet is not properly initialized.
 		// FR: Abandonne si la feuille de temps source n'est pas correctement initialisée.
-		if (empty($object) || empty($object->id)) {
+		if (empty($object) || empty($object->id) || empty($object->entity)) {
 			$this->error = $outputlangs->trans('ErrorRecordNotFound');
 			dol_syslog(__METHOD__.' failed: '.$this->error, LOG_ERR);
 			return -1;
@@ -253,7 +253,7 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 		
 		// EN: Resolve the destination directory while respecting Multicompany rules.
 		// FR: Résout le répertoire de destination en respectant les règles Multicompany.
-		$objectEntity = !empty($object->entity) ? (int) $object->entity : (int) $conf->entity;
+		$objectEntity = (int) $object->entity;
 		if (!tw_user_has_timesheet_read_entity_access($this->db, (int) $object->fk_user, $objectEntity)) {
 			$this->error = $outputlangs->trans('TimesheetWeekSummaryUnauthorizedSheet');
 			dol_syslog(__METHOD__.' failed: '.$this->error, LOG_WARNING);
@@ -287,7 +287,9 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 				$employee->fetch_optionals($employee->id, $employee->table_element);
 				$timesheetEmployee = $employee;
 				$isDailyRateEmployee = !empty($employee->array_options['options_lmdb_daily_rate']);
-				if (!empty($employee->weeklyhours)) {
+				if (isset($object->contract) && $object->contract > 0) {
+					$contractedHours = (float) $object->contract;
+				} elseif (!empty($employee->weeklyhours)) {
 					$contractedHours = (float) $employee->weeklyhours;
 				}
 			}
@@ -523,18 +525,20 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 			$dayTotalsHours[$dayName] = 0.0;
 		}
 		$grandHours = 0.0;
-		$holidayCoverageByDay = $this->getHolidayCoverageByDay((int) $object->fk_user, $weekdates, $outputlangs, $entityId);
+		try {
+			$coverage = (new TwSchedule($this->db, $objectEntity))->coverage((int) $object->fk_user, $weekdates, (int) $object->id);
+		} catch (RuntimeException $e) {
+			$this->error = $outputlangs->trans('TwScheduleError');
+			return -1;
+		}
 		$holidayDisplayByDay = array();
-		$hasHolidayDisplay = false;
-		foreach ($days as $dayName) {
-			$holidayDisplayByDay[$dayName] = $this->formatHolidayCoverageCell(
-				isset($holidayCoverageByDay[$dayName]) ? $holidayCoverageByDay[$dayName] : array('am' => '', 'pm' => ''),
-				$outputlangs
-			);
-			if ($holidayDisplayByDay[$dayName] !== '') {
-				$hasHolidayDisplay = true;
+		foreach ($weekdates as $key => $date) {
+			if (isset($coverage[$date])) {
+				$holidayDisplayByDay[$key] = TwSchedule::label($coverage[$date], $outputlangs);
 			}
 		}
+		$hasHolidayDisplay = (bool) array_filter($holidayDisplayByDay);
+		$absenceMinutes = array_sum(array_column($coverage, 'minutes'));
 
 		// EN: Prepare the legend describing available daily-rate durations when quarter-day support is active.
 		// FR: Prépare la légende décrivant les durées forfait jour disponibles lorsque le quart de jour est actif.
@@ -554,7 +558,7 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 		if ($dailyRateLegendText !== '') {
 			$htmlGrid .= '<p style="font-size:9px;font-style:italic;">'.tw_pdf_format_cell_html($dailyRateLegendText).'</p>';
 		}
-		if (empty($tasksByProject)) {
+		if (empty($tasksByProject) && !$hasHolidayDisplay && TwSchedule::remaining($coverage, array()) === null) {
 			$htmlGrid .= '<p>'.tw_pdf_format_cell_html($outputlangs->trans('NoTasksAssigned')).'</p>';
 		} else {
 			$htmlGrid .= '<table border="1" cellpadding="3" cellspacing="0" width="100%" style="border-collapse:collapse;">';
@@ -612,7 +616,7 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 					$dayLeaveLabel = isset($holidayDisplayByDay[$dayName]) ? $holidayDisplayByDay[$dayName] : '';
 					$htmlGrid .= '<td align="center">'.($dayLeaveLabel !== '' ? tw_pdf_format_cell_html($dayLeaveLabel) : '-').'</td>';
 				}
-				$htmlGrid .= '<td></td>';
+				$htmlGrid .= '<td align="center">'.($absenceMinutes ? formatHours($absenceMinutes / 60) : '').'</td>';
 				$htmlGrid .= '</tr>';
 			}
 			$colspan = count($days) + 2;
@@ -700,6 +704,14 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 				}
 				$htmlGrid .= '<td align="center">'.tw_pdf_format_cell_html(formatHours($grandHours)).'</td>';
 				$htmlGrid .= '</tr>';
+				$worked = array();
+				foreach ($weekdates as $key => $date) {
+					$worked[$date] = $dayTotalsHours[$key] ?? 0;
+				}
+				$remaining = TwSchedule::remaining($coverage, $worked);
+				if ($remaining !== null) {
+					$htmlGrid .= '<tr><td colspan="'.(count($days)+1).'">'.tw_pdf_format_cell_html($outputlangs->trans('TwRemaining')).'</td><td align="center">'.formatHours($remaining/60).'</td></tr>';
+				}
 				$mealCount = array_sum($dayMeal);
 				$htmlGrid .= '<tr style="background-color:#f7f7f7;">';
 				$htmlGrid .= '<td>'.tw_pdf_format_cell_html($outputlangs->trans('Meals')).'</td>';
@@ -873,168 +885,6 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 		return 1;
 	}
 
-	/**
-	 * EN: Build leave coverage (morning/afternoon) for each weekday of the displayed timesheet.
-	 * FR: Construit la couverture des congés (matin/après-midi) pour chaque jour de la feuille affichée.
-	 *
-	 * @param int       $userId    Target user identifier / Identifiant de l'utilisateur ciblé
-	 * @param array     $weekdates Week dates indexed by weekday / Dates de semaine indexées par jour
-	 * @param Translate $langs     Language handler / Gestionnaire de langues
-	 * @param int       $entityId  Timesheet entity / Entité de la feuille
-	 * @return array<string,array{am:string,pm:string}>
-	 */
-	protected function getHolidayCoverageByDay($userId, array $weekdates, Translate $langs, $entityId = 0)
-	{
-		$coverageByDay = array();
-		foreach ($weekdates as $dayKey => $isoDate) {
-			$coverageByDay[$dayKey] = array('am' => '', 'pm' => '');
-		}
-
-		$userId = (int) $userId;
-		if ($userId <= 0 || empty($weekdates) || !isModEnabled('holiday')) {
-			return $coverageByDay;
-		}
-
-		$entityId = (int) $entityId;
-		$publicHolidayByDay = $entityId > 0 ? tw_get_public_holiday_map_by_day($this->db, $weekdates, $entityId) : array();
-		$publicHolidayLabel = $langs->trans('TimesheetWeekHolidayPlaceholderPublicHoliday');
-		$weekStartDate = min(array_values($weekdates));
-		$weekEndDate = max(array_values($weekdates));
-		if (empty($weekStartDate) || empty($weekEndDate)) {
-			return $coverageByDay;
-		}
-
-		$sql = "SELECT h.date_debut, h.date_fin, h.halfday, t.code AS type_code, t.label AS type_label";
-		$sql .= " FROM ".MAIN_DB_PREFIX."holiday AS h";
-		$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."c_holiday_types AS t ON t.rowid = h.fk_type";
-		$sql .= " WHERE h.entity IN (".getEntity('holiday').")";
-		$sql .= " AND h.fk_user = ".$userId;
-		$sql .= " AND h.statut = ".Holiday::STATUS_APPROVED;
-		$sql .= " AND h.date_debut <= '".$this->db->escape($weekEndDate)." 23:59:59'";
-		$sql .= " AND h.date_fin >= '".$this->db->escape($weekStartDate)." 00:00:00'";
-
-		$resql = $this->db->query($sql);
-		if (!$resql) {
-			return $coverageByDay;
-		}
-
-		$rttLabel = $langs->trans('TimesheetWeekHolidayPlaceholderRtt');
-		while ($obj = $this->db->fetch_object($resql)) {
-			$startTs = strtotime((string) $obj->date_debut);
-			$endTs = strtotime((string) $obj->date_fin);
-			if ($startTs === false || $endTs === false) {
-				continue;
-			}
-
-			$startDate = date('Y-m-d', $startTs);
-			$endDate = date('Y-m-d', $endTs);
-			$halfdayCode = (int) $obj->halfday;
-			$typeCode = strtoupper(trim((string) $obj->type_code));
-			$typeLabel = strtoupper(trim((string) $obj->type_label));
-			$isRtt = (strpos($typeCode, 'RTT') !== false || strpos($typeLabel, 'RTT') !== false);
-
-			foreach ($weekdates as $dayKey => $dayDate) {
-				if (empty($dayDate) || $dayDate < $startDate || $dayDate > $endDate) {
-					continue;
-				}
-
-				$baseLabel = !empty($publicHolidayByDay[$dayKey])
-					? $publicHolidayLabel
-					: ($isRtt ? $rttLabel : $langs->trans('TimesheetWeekHolidayPlaceholderLeave'));
-				$hasMorning = true;
-				$hasAfternoon = true;
-				$isStartDay = ($dayDate === $startDate);
-				$isEndDay = ($dayDate === $endDate);
-
-				if ($isStartDay && $isEndDay) {
-					if ($halfdayCode === 1) {
-						$hasAfternoon = false;
-					} elseif ($halfdayCode === -1) {
-						$hasMorning = false;
-					}
-				} else {
-					if ($isStartDay && ($halfdayCode === -1 || $halfdayCode === 2)) {
-						$hasMorning = false;
-					}
-					if ($isEndDay && ($halfdayCode === 1 || $halfdayCode === 2)) {
-						$hasAfternoon = false;
-					}
-				}
-
-				if ($hasMorning) {
-					$coverageByDay[$dayKey]['am'] = $this->mergeHolidayLabels($coverageByDay[$dayKey]['am'], $baseLabel, $rttLabel);
-				}
-				if ($hasAfternoon) {
-					$coverageByDay[$dayKey]['pm'] = $this->mergeHolidayLabels($coverageByDay[$dayKey]['pm'], $baseLabel, $rttLabel);
-				}
-			}
-		}
-		$this->db->free($resql);
-
-		return $coverageByDay;
-	}
-
-	/**
-	 * EN: Merge two leave labels while prioritising RTT wording over generic leave.
-	 * FR: Fusionne deux libellés de congés en priorisant RTT par rapport au libellé congé générique.
-	 *
-	 * @param string $currentLabel Existing label / Libellé existant
-	 * @param string $newLabel     Label to merge / Libellé à fusionner
-	 * @param string $rttLabel     Reference RTT label / Libellé RTT de référence
-	 * @return string
-	 */
-	protected function mergeHolidayLabels($currentLabel, $newLabel, $rttLabel)
-	{
-		if ($currentLabel === '' || $currentLabel === $newLabel) {
-			return $newLabel;
-		}
-		if ($newLabel === $rttLabel) {
-			return $newLabel;
-		}
-		return $currentLabel;
-	}
-
-	/**
-	 * EN: Convert per-half-day leave coverage into a printable daily label for the PDF grid.
-	 * FR: Convertit la couverture de congés par demi-journée en libellé journalier imprimable dans la grille PDF.
-	 *
-	 * @param array{am:string,pm:string} $dayCoverage Coverage for one day / Couverture d'une journée
-	 * @param Translate                  $langs       Language handler / Gestionnaire de langues
-	 * @return string
-	 */
-	protected function formatHolidayCoverageCell(array $dayCoverage, Translate $langs)
-	{
-		$morningLabel = !empty($dayCoverage['am']) ? (string) $dayCoverage['am'] : '';
-		$afternoonLabel = !empty($dayCoverage['pm']) ? (string) $dayCoverage['pm'] : '';
-		if ($morningLabel === '' && $afternoonLabel === '') {
-			return '';
-		}
-		if ($morningLabel !== '' && $afternoonLabel !== '' && $morningLabel === $afternoonLabel) {
-			return $morningLabel;
-		}
-		if ($morningLabel !== '' && $afternoonLabel !== '') {
-			return $langs->trans(
-				'TimesheetWeekPdfLeaveSplitLabel',
-				$morningLabel,
-				$langs->trans('TimesheetWeekDailyRateMorning'),
-				$afternoonLabel,
-				$langs->trans('TimesheetWeekDailyRateAfternoon')
-			);
-		}
-		if ($morningLabel !== '') {
-			return $langs->trans(
-				'TimesheetWeekPdfLeaveHalfDayLabel',
-				$morningLabel,
-				$langs->trans('TimesheetWeekDailyRateMorning')
-			);
-		}
-		return $langs->trans(
-			'TimesheetWeekPdfLeaveHalfDayLabel',
-			$afternoonLabel,
-			$langs->trans('TimesheetWeekDailyRateAfternoon')
-		);
-	}
-	
 	/**
 	 * EN: Format a day quantity using Dolibarr price helpers to mimic the card view.
 	 * FR: Formate une quantité de jours via les helpers de prix Dolibarr pour imiter la vue carte.

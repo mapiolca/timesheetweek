@@ -112,7 +112,7 @@ class modTimesheetWeek extends DolibarrModules
 		}
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '2.0.5';
+		$this->version = '2.1.0';
     
 		// Url to the file with your last numberversion of this module
 		$this->url_last_version = 'https://moduleversion.lesmetiersdubatiment.fr/ver.php?m=timesheetweek';
@@ -160,6 +160,7 @@ class modTimesheetWeek extends DolibarrModules
                                 'data' => array(
                                         'toprightmenu',
                                         'usercardBank',
+                                        'usercard',
                                         'timesheetweekcard',
                                         'document',
                                         'notification',
@@ -486,7 +487,14 @@ class modTimesheetWeek extends DolibarrModules
 		$this->rights[$r][3] = 0;
 		$this->rights[$r][4] = 'disableallholiday';
 		$this->rights[$r][5] = '';
-		$r++;
+		foreach (array('read', 'write', 'delete') as $operation) {
+			$r++;
+			$this->rights[$r][0] = $this->numero * 100 + $r;
+			$this->rights[$r][1] = $langs->trans('TwScheduleRight'.ucfirst($operation));
+			$this->rights[$r][3] = 0;
+			$this->rights[$r][4] = 'schedule';
+			$this->rights[$r][5] = $operation;
+		}
 
 		/* END MODULEBUILDER PERMISSIONS */
 
@@ -580,6 +588,20 @@ class modTimesheetWeek extends DolibarrModules
 			'target' => '',
 			'user' => 2,
 			'object' => 'TimesheetWeek'
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=hrm,fk_leftmenu=hrm',
+			'type' => 'left',
+			'titre' => 'TwSchedules',
+			'mainmenu' => 'hrm',
+			'leftmenu' => 'timesheetweek_schedule',
+			'url' => '/timesheetweek/schedule.php',
+			'langs' => 'timesheetweek@timesheetweek',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("timesheetweek") && isModEnabled("hrm")',
+			'perms' => '$user->hasRight("timesheetweek", "schedule", "read") && $user->hasRight("user", "user", "read")',
+			'target' => '',
+			'user' => 0
 		);
 		// EN: Duplicate the left menu under the agenda main menu to match the HRM structure.
 		// FR: Duplique le menu gauche sous le menu principal agenda pour refléter la structure RH.
