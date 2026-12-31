@@ -9,7 +9,7 @@ class TwFormula extends CommonObject
 	public $element = 'twformula';
 	public $table_element = 'timesheetweek_schedule';
 	public $TRIGGER_PREFIX = 'TIMESHEETWEEK_SCHEDULE';
-	public $picto = 'user';
+	public $picto = 'timespent';
 	public $ismultientitymanaged = 1;
 	public $fields = array(
 		'rowid' => array('type'=>'integer', 'label'=>'ID', 'visible'=>0, 'notnull'=>1),
@@ -18,6 +18,9 @@ class TwFormula extends CommonObject
 	public $label;
 	public $day_package;
 	public $durations;
+
+	/** @var array<int, array{id:int, transparency:int}> Native ActionsAuto user resources. */
+	public $sendtouserid = array();
 
 	public function __construct($db)
 	{
@@ -64,8 +67,19 @@ class TwFormula extends CommonObject
 			$message = $langs->transnoentities('TwEvent'.$reason, $this->label);
 		}
 		$this->context = array('trigger_reason'=>$reason, 'fk_user'=>$uid, 'effective_date'=>$date, 'actionmsg2'=>dol_trunc($message, 120), 'actionmsg'=>$message);
-		if ($this->call_trigger($this->TRIGGER_PREFIX.'_'.$verb[$reason], $actor) < 0) {
-			throw new RuntimeException('TwScheduleError');
+		// ActionsAuto replaces the default owner resource when sendtouserid is set.
+		if ($uid > 0) {
+			foreach (array((int) $actor->id, $uid) as $userId) {
+				$this->sendtouserid[$userId] = array('id'=>$userId, 'transparency'=>0);
+			}
+		}
+		try {
+			if ($this->call_trigger($this->TRIGGER_PREFIX.'_'.$verb[$reason], $actor) < 0) {
+				throw new RuntimeException('TwScheduleError');
+			}
+		} finally {
+			$this->sendtouserid = array();
+			unset($this->context['actionmsg'], $this->context['actionmsg2'], $this->actionmsg, $this->actionmsg2);
 		}
 	}
 }

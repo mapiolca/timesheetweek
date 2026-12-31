@@ -122,7 +122,7 @@ try {
 		$count = (int) $service->rows('SELECT COUNT(*) AS nb'.$sql)[0]->nb;
 		$rows = $service->rows("SELECT s.*, (SELECT COUNT(*) FROM ".$links." a JOIN ".MAIN_DB_PREFIX."user u ON u.rowid=a.fk_user WHERE a.entity=s.entity AND a.fk_schedule=s.rowid AND ".tw_sql_user_has_entity_access('u', (string) $entity)." AND a.date_start<='".$today."' AND (a.date_end IS NULL OR a.date_end>='".$today."')) AS nb".$sql.$db->order('s.label', $order).$db->plimit($limit, $page*$limit));
 		print '<form method="get" action="'.$url.'">';
-		print_barre_liste($langs->trans('TwSchedules'), $page, $url, $param, 's.label', $order, '', count($rows), $count, 'user', 0, dolGetButtonTitle($langs->trans('New'), '', 'fa fa-plus-circle', $url.'?action=edit', '', $canWrite), '', $limit);
+		print_barre_liste($langs->trans('TwSchedules'), $page, $url, $param, 's.label', $order, '', count($rows), $count, $row->picto, 0, dolGetButtonTitle($langs->trans('New'), '', 'fa fa-plus-circle', $url.'?action=edit', '', $canWrite), '', $limit);
 		print '<div class="div-table-responsive"><table class="liste centpercent"><tr class="liste_titre"><td><input class="flat" name="search_label" value="'.dol_escape_htmltag($search).'"></td><td colspan="9">'.$form->showFilterButtons().'</td></tr><tr class="liste_titre">';
 		print_liste_field_titre('Label', $url, 's.label', '', $param, '', 's.label', $order);
 		foreach ($days as $key) print '<td>'.$langs->trans('TimesheetWeekDay'.$key).'</td>';
@@ -149,12 +149,16 @@ try {
 				array($card.'&tab=employees', $langs->trans('Employees').' <span class="badge">'.(int) $active->nb.'</span>', 'employees'),
 			);
 			if ($canAgenda) $head[] = array($card.'&tab=agenda', $langs->trans('EventsAgenda'), 'agenda');
-			print dol_get_fiche_head($head, $tab, $langs->trans('TwFormula'), -1, 'user');
+			print dol_get_fiche_head($head, $tab, $langs->trans('TwFormula'), -1, $row->picto);
 			$summary = $row->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : $langs->trans('TwHourly').' · '.formatHours(array_sum($values)/60);
 			dol_banner_tab($row, 'id', $back, 0, 'rowid', 'ref', '<div class="refidno">'.$summary.'</div>', '', 0, '', '', 1);
-			if ($tab !== 'card') print dol_get_fiche_end();
+			if ($tab === 'card') {
+				print '<div class="underbanner clearboth"></div>';
+			} else {
+				print dol_get_fiche_end();
+			}
 		} else {
-			print load_fiche_titre($langs->trans('TwFormula'), $back, 'user');
+			print load_fiche_titre($langs->trans('TwFormula'), $back, $row->picto);
 		}
 		if ($id && $tab === 'agenda') {
 			require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';

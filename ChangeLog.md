@@ -3,6 +3,7 @@
 ## 2.1.0 (non publiée / unreleased)
 
 - La synthèse PDF indique les semaines sélectionnées par année ISO, sans inclure les semaines intermédiaires non sélectionnées. / PDF summaries list selected weeks by ISO year, preserving gaps.
+- Un même événement Agenda apparaît sur la formule et la fiche du salarié pour les nouvelles affectations, fins et annulations, sans reprise rétroactive. / New assignments, endings and cancellations share one Agenda event across both cards. No backfill.
 - Fiche native, onglet Salariés et historique des affectations. Après rechargement, activer les trois événements TIMESHEETWEEK_SCHEDULE_* dans l’Agenda natif. / Native schedule card and employee history. Enable the three schedule events in Agenda after reloading the module.
 - Formules hebdomadaires par demi-journée, affectations datées depuis la formule et la fiche salarié, contrôle du contrat et du forfait jours. / Weekly schedules with dated assignments from either form, contract and daily-rate checks.
 - Priorité des fériés sur les congés et RTT, valorisation distincte des heures travaillées, soumission sans ligne pour les semaines entièrement couvertes et adaptation des relances. / Public holiday priority, separate absence credits, fully covered weeks without time entries and updated reminders.
