@@ -153,7 +153,7 @@ try {
 			$summary = $row->day_package ? $langs->trans('TimesheetWeekDailyRateLabel') : $langs->trans('TwHourly').' · '.formatHours(array_sum($values)/60);
 			dol_banner_tab($row, 'id', $back, 0, 'rowid', 'ref', '<div class="refidno">'.$summary.'</div>', '', 0, '', '', 1);
 			if ($tab === 'card') {
-				print '<div class="underbanner clearboth"></div>';
+				print '<div class="underbanner clearboth marginbottomonly"></div>';
 			} else {
 				print dol_get_fiche_end();
 			}
