@@ -19,16 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SealingBootstrapTest(unittest.TestCase):
-    def preview(self, custom, main_available=True):
+    def preview(self, custom, main_available=True, entry="tests/SealingNotificationTest.php"):
         with tempfile.TemporaryDirectory(prefix="timesheetweek-bootstrap-", dir=ROOT / "tests") as folder:
             webroot = Path(folder) / "htdocs"
             module = webroot / "custom" / "timesheetweek" if custom else webroot / "timesheetweek"
             tests = module / "tests"
             tests.mkdir(parents=True)
-            shutil.copy2(ROOT / "tests/SealingNotificationTest.php", tests)
+            shutil.copy2(ROOT / entry, module / entry)
             if main_available:
-                (webroot / "main.inc.php").write_text(
-                    "<?php exit('DOLIBARR_ENVIRONMENT_LOADED');\n", encoding="utf-8", newline="\n"
+                (webroot / "main.inc.php").write_bytes(
+                    b"<?php exit('DOLIBARR_ENVIRONMENT_LOADED');\n"
                 )
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
@@ -40,7 +40,7 @@ class SealingBootstrapTest(unittest.TestCase):
                 )
                 try:
                     prefix = "/custom" if custom else ""
-                    url = f"http://127.0.0.1:{port}{prefix}/timesheetweek/tests/SealingNotificationTest.php"
+                    url = f"http://127.0.0.1:{port}{prefix}/timesheetweek/{entry}"
                     for attempt in range(100):
                         if server.poll() is not None:
                             log.seek(0)
@@ -55,6 +55,11 @@ class SealingBootstrapTest(unittest.TestCase):
                 finally:
                     server.terminate()
                     server.wait(timeout=10)
+
+    def test_schedule(self):
+        for custom in (False, True):
+            self.assertEqual(self.preview(custom, entry="schedule.php"), "DOLIBARR_ENVIRONMENT_LOADED")
+        self.assertEqual(self.preview(True, False, "schedule.php"), "Include of main fails")
 
     def test_module_in_htdocs(self):
         self.assertEqual(self.preview(custom=False), "DOLIBARR_ENVIRONMENT_LOADED")

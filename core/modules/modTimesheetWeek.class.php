@@ -112,7 +112,7 @@ class modTimesheetWeek extends DolibarrModules
 		}
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '2.0.5';
+		$this->version = '2.1.0';
     
 		// Url to the file with your last numberversion of this module
 		$this->url_last_version = 'https://moduleversion.lesmetiersdubatiment.fr/ver.php?m=timesheetweek';
@@ -160,11 +160,13 @@ class modTimesheetWeek extends DolibarrModules
                                 'data' => array(
                                         'toprightmenu',
                                         'usercardBank',
+                                        'usercard',
                                         'timesheetweekcard',
                                         'document',
                                         'notification',
                                         'emailtemplates',
                                         'elementproperties',
+                                        'agendadao',
                                         // EN: Register multicompany sharing contexts to expose sharing options.
                                         // FR: Enregistrer les contextes multicompany pour exposer les options de partage.
                                         'multicompanyexternalmodulesharing',
@@ -486,7 +488,14 @@ class modTimesheetWeek extends DolibarrModules
 		$this->rights[$r][3] = 0;
 		$this->rights[$r][4] = 'disableallholiday';
 		$this->rights[$r][5] = '';
-		$r++;
+		foreach (array('read', 'write', 'delete') as $operation) {
+			$r++;
+			$this->rights[$r][0] = $this->numero * 100 + $r;
+			$this->rights[$r][1] = $langs->trans('TwScheduleRight'.ucfirst($operation));
+			$this->rights[$r][3] = 0;
+			$this->rights[$r][4] = 'schedule';
+			$this->rights[$r][5] = $operation;
+		}
 
 		/* END MODULEBUILDER PERMISSIONS */
 
@@ -580,6 +589,20 @@ class modTimesheetWeek extends DolibarrModules
 			'target' => '',
 			'user' => 2,
 			'object' => 'TimesheetWeek'
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=hrm,fk_leftmenu=hrm',
+			'type' => 'left',
+			'titre' => 'TwSchedules',
+			'mainmenu' => 'hrm',
+			'leftmenu' => 'timesheetweek_schedule',
+			'url' => '/timesheetweek/schedule.php',
+			'langs' => 'timesheetweek@timesheetweek',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("timesheetweek") && isModEnabled("hrm")',
+			'perms' => '$user->hasRight("timesheetweek", "schedule", "read") && $user->hasRight("user", "user", "read")',
+			'target' => '',
+			'user' => 0
 		);
 		// EN: Duplicate the left menu under the agenda main menu to match the HRM structure.
 		// FR: Duplique le menu gauche sous le menu principal agenda pour refléter la structure RH.
@@ -978,6 +1001,9 @@ class modTimesheetWeek extends DolibarrModules
 		$sql[] = "DELETE FROM ".MAIN_DB_PREFIX."c_action_trigger WHERE code IN ('TIMESHEETWEEK_SUBMITTED', 'TIMESHEETWEEK_APPROVED', 'TIMESHEETWEEK_REFUSED', 'TSWK_CREATE', 'TSWK_SUBMIT', 'TSWK_REOPEN', 'TSWK_APPROVE', 'TSWK_SEAL', 'TSWK_UNSEAL', 'TSWK_REFUSE', 'TSWK_DELETE') AND elementtype IN ('timesheetweek', 'timesheetweek@timesheetweek')";
 		$sql[] = "DELETE FROM ".MAIN_DB_PREFIX."c_action_trigger WHERE code IN ('TIMESHEETWEEK_TIMESHEETWEEK_CREATE', 'TIMESHEETWEEK_TIMESHEETWEEK_UPDATE', 'TIMESHEETWEEK_TIMESHEETWEEK_DELETE') AND elementtype IN ('timesheetweek', 'timesheetweek@timesheetweek')";
 		$sql[] = "DELETE FROM ".MAIN_DB_PREFIX."c_action_trigger WHERE code IN ('TIMESHEETWEEK_CREATE', 'TIMESHEETWEEK_SUBMIT', 'TIMESHEETWEEK_APPROVE', 'TIMESHEETWEEK_REFUSE', 'TIMESHEETWEEK_SETDRAFT', 'TIMESHEETWEEK_SEAL', 'TIMESHEETWEEK_UNSEAL', 'TIMESHEETWEEK_DELETE', 'TIMESHEETWEEK_MODIFY') AND elementtype = 'timesheetweek'";
+		foreach (array('CREATE'=>'Create', 'UPDATE'=>'Update or assign', 'DELETE'=>'Delete') as $verb => $label) {
+			$sql[] = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."c_action_trigger (elementtype,code,contexts,label,description,rang) VALUES ('twformula@timesheetweek','TIMESHEETWEEK_SCHEDULE_".$verb."','agenda','".$label." work schedule','Work schedule and dated employee assignments',45000310)";
+		}
 		$sql[] = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."c_action_trigger (elementtype, code, contexts, label, description, rang) VALUES ('timesheetweek@timesheetweek', 'TIMESHEETWEEK_CREATE', 'agenda:notification', 'Create weekly timesheet', 'Executed when a weekly timesheet is created.', 45000301)";
 		$sql[] = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."c_action_trigger (elementtype, code, contexts, label, description, rang) VALUES ('timesheetweek@timesheetweek', 'TIMESHEETWEEK_SUBMIT', 'agenda:notification', 'Submit weekly timesheet', 'Executed when a weekly timesheet is submitted for approval.', 45000302)";
 		$sql[] = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."c_action_trigger (elementtype, code, contexts, label, description, rang) VALUES ('timesheetweek@timesheetweek', 'TIMESHEETWEEK_APPROVE', 'agenda:notification', 'Approve weekly timesheet', 'Executed when a weekly timesheet is approved.', 45000303)";

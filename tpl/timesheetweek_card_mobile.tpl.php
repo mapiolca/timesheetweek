@@ -12,8 +12,6 @@ if (!defined('DOL_VERSION')) {
 
 $editable = ($object->status == tw_status('draft') && tw_can_act_on_user($object->fk_user, $permWrite, $permWriteChild, $permWriteAll, $user));
 $contractedHours = $contractedHoursDisp;
-$canOverrideHolidayLock = tw_can_override_holiday_lock($user);
-$holidayMarkerByDay = tw_get_holiday_markers_by_day($db, $object->fk_user, $weekdates, $langs, !empty($object->entity) ? (int) $object->entity : (int) $conf->entity);
 $dailyRateHoursMap = tw_get_daily_rate_hours_map($useQuarterDayDailyContract);
 $dailyRateOptions = array();
 if ($isDailyRateEmployee) {
@@ -56,6 +54,7 @@ $autosaveConfig = array(
 	'editable' => $editable ? 1 : 0,
 	'dailyRate' => $isDailyRateEmployee ? 1 : 0,
 	'dailyRateHours' => $dailyRateHoursMap,
+	'holidayHours' => array_map(static fn ($date) => $holidayPotential[$date] ?? 0, $weekdates),
 	'contract' => (float) $contractedHours,
 	'storageKey' => 'timesheetweek:draft:'.((int) $object->entity).':'.((int) $object->id).':'.((int) $user->id),
 	'messages' => array(
@@ -99,7 +98,7 @@ print '</div>';
 
 if (!$isDailyRateEmployee) {
 	foreach ($days as $index => $day) {
-		$lockedLeave = !empty($holidayMarkerByDay[$day]['has_leave']) && empty($holidayMarkerByDay[$day]['is_public_holiday']);
+		$lockedLeave = !empty($holidayMarkerByDay[$day]['locked']);
 		$disabled = (!$editable || ($lockedLeave && !$canOverrideHolidayLock)) ? ' disabled' : '';
 		print '<section class="tw-day-options'.($index === 0 ? '' : ' tw-day-hidden').'" data-tw-panel="'.dol_escape_htmltag($day).'"'.($index === 0 ? '' : ' hidden').'>';
 		print '<table class="noborder centpercent"><tbody><tr>';
@@ -117,7 +116,7 @@ if (!$isDailyRateEmployee) {
 
 print '<div class="tw-mobile-summary">';
 print '<span>'.$langs->trans($isDailyRateEmployee ? 'TimesheetWeekTotalDays' : 'Total').'</span>';
-print '<strong id="tw-mobile-grand-total">'.($isDailyRateEmployee ? tw_format_days(((float) $object->total_hours) / 8.0, $langs) : formatHours((float) $object->total_hours)).'</strong>';
+print '<strong id="tw-mobile-grand-total">'.($isDailyRateEmployee ? tw_format_days(((float) $object->total_hours) / 8.0, $langs) : formatHours($displayedTotal)).'</strong>';
 print '</div>';
 
 foreach ($byproject as $projectId => $projectData) {
@@ -152,8 +151,7 @@ foreach ($byproject as $projectId => $projectData) {
 			$hoursValue = isset($hoursBy[$taskId][$dateKey]) ? formatHours((float) $hoursBy[$taskId][$dateKey]) : '';
 			$dailyValue = isset($dailyRateBy[$taskId][$dateKey]) ? (int) $dailyRateBy[$taskId][$dateKey] : 0;
 			$holidayLabel = !empty($holidayMarkerByDay[$day]['label']) ? (string) $holidayMarkerByDay[$day]['label'] : '';
-			$isPublicHoliday = !empty($holidayMarkerByDay[$day]['is_public_holiday']);
-			$isLocked = ($editable && $holidayLabel !== '' && !$isPublicHoliday && !$canOverrideHolidayLock);
+			$isLocked = ($editable && !empty($holidayMarkerByDay[$day]['locked']) && !$canOverrideHolidayLock);
 			$fieldDisabled = (!$editable || $isLocked) ? ' disabled' : '';
 			print '<div class="tw-task-day-field'.($index === 0 ? '' : ' tw-day-hidden').'" data-tw-panel="'.dol_escape_htmltag($day).'"'.($index === 0 ? '' : ' hidden').'>';
 			if ($isDailyRateEmployee) {

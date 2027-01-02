@@ -256,6 +256,29 @@ class TimesheetweekReminder extends CommonObject
 		$recipientKeys = array();
 
 		while ($obj = $db->fetch_object($resql)) {
+			if (!$forceExecution) {
+				try {
+					$year = (int) date('o', $reminderStartTimestamp);
+					$week = (int) date('W', $reminderStartTimestamp);
+					$calendar = new TwSchedule($db, (int) $conf->entity);
+					$dates = TwSchedule::dates($year, $week);
+					$days = $calendar->coverage((int) $obj->rowid, $dates);
+					if (TwSchedule::covered($days)) {
+						continue;
+					}
+					if (TwSchedule::remaining($days, array()) !== null) {
+						$entries = $calendar->rows('SELECT l.day_date, SUM(l.hours) AS worked FROM '.MAIN_DB_PREFIX.'timesheet_week w JOIN '.MAIN_DB_PREFIX.'timesheet_week_line l ON l.fk_timesheet_week=w.rowid AND l.entity=w.entity'
+							.' WHERE w.entity='.(int) $conf->entity.' AND w.fk_user='.(int) $obj->rowid.' AND w.year='.$year.' AND w.week='.$week.' GROUP BY l.day_date');
+						if (TwSchedule::remaining($days, array_column($entries, 'worked', 'day_date')) === 0) {
+							continue;
+						}
+					}
+				} catch (RuntimeException $e) {
+					$this->error = $langs->trans('TwScheduleError');
+					$errors++;
+					continue;
+				}
+			}
 			$recipient = trim($obj->email);
 			if (empty($recipient)) {
 				continue;

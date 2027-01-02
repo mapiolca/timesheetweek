@@ -41,6 +41,9 @@ class DoliDB {
 	public $constants = array();
 	public $nextRun = 0;
 	public function query($sql) {
+		if (strpos($sql, 'test_timesheetweek_assignment') !== false || strpos($sql, 'test_c_hrm_public_holiday') !== false || strpos($sql, 'SELECT entity, value') === 0) {
+			return new ReminderResult(array());
+		}
 		if (strpos($sql, 'SELECT rowid FROM test_cronjob') === 0) {
 			return new ReminderResult($this->missingJob ? array() : array((object) array('rowid' => 12)));
 		}
@@ -70,7 +73,7 @@ class DoliDB {
 	public function idate($value) { return (string) $value; }
 	public function plimit($limit) { return ' LIMIT '.$limit; }
 }
-function isModEnabled($module) { return true; }
+function isModEnabled($module) { return $module !== 'holiday' && $module !== 'multicompany'; }
 function GETPOST($key, $type) { return $_POST[$key] ?? ''; }
 function dol_now() { return $GLOBALS['now']; }
 function dol_time_plus_duree($time, $value, $unit) { return $time + $value * 604800; }
@@ -90,7 +93,7 @@ function complete_substitutions_array(&$substitutions, ...$args) {}
 function make_substitutions($text, $substitutions) { return $text; }
 function dol_string_nohtmltag($text) { return strip_tags($text); }
 function dolGetFirstLastname($first, $last) { return $first.' '.$last; }
-function tw_sql_timesheet_reminder_eligible_user($alias, $entity) { return 'u.entity = '.$entity; }
+require_once __DIR__.'/../class/twschedule.class.php';
 
 // Load the actual class without the Dolibarr bootstrap (dependencies above are test doubles).
 $source = file_get_contents($argv[1] ?? __DIR__.'/../class/timesheetweek_reminder.class.php');

@@ -10,6 +10,8 @@
 require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
 dol_include_once('/timesheetweek/class/timesheetweek.class.php');
 
+require_once __DIR__.'/../../class/twformula.class.php';
+
 /**
  * Trigger class for TimesheetWeek native integrations.
  */
@@ -50,6 +52,37 @@ class InterfaceTimesheetWeekTriggers extends DolibarrTriggers
 	{
 		if (!isModEnabled('timesheetweek')) {
 			return 0;
+		}
+
+		if ($object instanceof User && $action === 'USER_ENABLEDISABLE') {
+			try {
+				// Lifecycle invariant in the native user transaction, scoped to this entity.
+				$service = new TwSchedule($this->db, (int) $conf->entity);
+				$service->closeDisabled($user, (int) $object->id);
+				return 1;
+			} catch (RuntimeException $e) {
+				$this->error = $e->getMessage();
+				return -1;
+			}
+		}
+
+		if ($object instanceof User && in_array($action, array('USER_CREATE', 'USER_MODIFY'), true)
+			&& ($object->context['tw_assignment'] ?? '') === $action) {
+			unset($object->context['tw_assignment']);
+			try {
+				$value = GETPOST('twformula', 'alpha');
+				if (!empty($user->socid) || !$user->hasRight('timesheetweek', 'schedule', 'write')
+					|| !$user->hasRight('timesheetweek', 'schedule', 'read') || !$user->hasRight('user', 'user', 'write')
+					|| !$user->hasRight('user', 'user', 'read') || !is_string($value) || !ctype_digit($value)) {
+					throw new RuntimeException('ErrorForbidden');
+				}
+				$service = new TwSchedule($this->db, (int) $conf->entity);
+				$service->assign($user, (int) $object->id, (int) $value, TwSchedule::effectiveDate(), GETPOSTINT('twprevious'));
+				return 1;
+			} catch (RuntimeException $e) {
+				$this->error = $e->getMessage();
+				return -1;
+			}
 		}
 
 		if (!($object instanceof TimesheetWeek)) {

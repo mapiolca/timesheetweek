@@ -162,6 +162,28 @@ body.timesheetweek-mobile .tabsAction.tw-mobile-actions .tw-mobile-action:disabl
 	opacity: 0.75;
 }
 
+@media (max-width: 600px) {
+	body.timesheetweek-mobile .tabsAction.tw-mobile-actions {
+		gap: 4px;
+		align-items: stretch;
+	}
+	body.timesheetweek-mobile .tabsAction.tw-mobile-actions > :is(a, button).tw-mobile-action {
+		flex: 1 0 84px;
+		margin-bottom: 0 !important; /* Neutralize the theme spacing on action links. */
+		min-width: 0;
+		flex-direction: column;
+		gap: 3px;
+		padding: 4px 2px;
+		height: auto;
+	}
+	body.timesheetweek-mobile .tabsAction.tw-mobile-actions .tw-mobile-action .btnTitle-label {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-align: center;
+		line-height: 1.15;
+	}
+}
+
 @media (max-width: 480px) {
 	.tw-task-reference { display: none; }
 }

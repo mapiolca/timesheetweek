@@ -79,6 +79,13 @@
 		Array.prototype.forEach.call(root.querySelectorAll('[data-tw-day]'), function (button) {
 			button.addEventListener('click', function () {
 				activateDay(button.getAttribute('data-tw-day'), button);
+				if (dayNavigation) {
+					var bounds = dayNavigation.getBoundingClientRect();
+					var item = button.getBoundingClientRect();
+					if (item.left < bounds.left || item.right > bounds.right) {
+						dayNavigation.scrollLeft += item.left - bounds.left;
+					}
+				}
 			});
 		});
 
@@ -149,13 +156,24 @@
 		}
 
 		function updateTotal() {
-			var total = 0;
+			var total = 0, worked = {};
 			Array.prototype.forEach.call(form.querySelectorAll('input.hourinput, select.daily-rate-select'), function (field) {
 				if (field.classList.contains('daily-rate-select')) {
 					total += parseFloat((config.dailyRateHours || {})[field.value]) || 0;
-				} else total += parseHours(field.value);
+				} else {
+					var hours = parseHours(field.value);
+					var key = field.name.split('_').pop();
+					if (hours > 0) worked[key] = (worked[key] || 0) + hours;
+					total += hours;
+				}
+			});
+			if (!config.dailyRate) window.twUpdateSummary(worked, formatHours);
+			Object.keys(config.holidayHours || {}).forEach(function (day) {
+				if (!config.dailyRate && !worked[day]) total += config.holidayHours[day];
 			});
 			var target = document.getElementById('tw-mobile-grand-total');
+			var header = document.querySelector('.header-total-hours');
+			if (header) header.textContent = formatHours(total);
 			if (target) target.textContent = config.dailyRate ? (Math.round((total / 8) * 100) / 100).toFixed(2) : formatHours(total);
 		}
 

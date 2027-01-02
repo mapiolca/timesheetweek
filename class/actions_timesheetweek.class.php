@@ -48,7 +48,18 @@ class ActionsTimesheetweek
      */
     public $results = array();
 
-    /**
+	/** Bind the native user trigger to this particular web form submission. */
+	public function doActions($parameters, &$object, &$action, $hookmanager)
+	{
+		if ($object instanceof User && isModEnabled('hrm') && in_array('usercard', explode(':', $parameters['context'] ?? ''), true)
+			&& in_array($action, array('add', 'update'), true) && GETPOSTISSET('twformula')
+			&& GETPOST('twformula', 'alpha') !== '-1' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+			$object->context['tw_assignment'] = $action === 'add' ? 'USER_CREATE' : 'USER_MODIFY';
+		}
+		return 0;
+	}
+
+	/**
      * Constructor.
      * Constructeur.
      *
@@ -1194,6 +1205,49 @@ class ActionsTimesheetweek
             return 0;
         }
 
+		global $user, $conf;
+		if (isModEnabled('hrm') && in_array('usercard', explode(':', $parameters['context'] ?? ''), true) && $object instanceof User
+			&& empty($user->socid) && $user->hasRight('user', 'user', 'read') && $user->hasRight('timesheetweek', 'schedule', 'read')) {
+			require_once __DIR__.'/twschedule.class.php';
+			$langs->load('timesheetweek@timesheetweek');
+			$uid = (int) $object->id;
+			if ($uid && (empty($object->employee) || !tw_user_has_access_to_entity($this->db, $uid, (int) $conf->entity))) {
+				return 0;
+			}
+			$service = new TwSchedule($this->db, (int) $conf->entity);
+			$today = date('Y-m-d', dol_now());
+			try {
+				$periods = $uid ? $service->assignments($uid, $today, '9999-12-31') : array();
+				$current = $periods && $periods[0]->date_start <= $today ? array_shift($periods) : null;
+				$html = $current ? '<a href="'.dol_buildpath('/timesheetweek/schedule.php', 1).'?id='.(int) $current->fk_schedule.'">'.dol_escape_htmltag($current->label).'</a>' : $langs->trans('TwUnassigned');
+				if ($current && !$current->day_package) {
+					$totals = array();
+					foreach (array_chunk(explode(',', $current->durations), 2) as $index => $pair) {
+						$totals[] = $langs->trans('TimesheetWeekDay'.array('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday')[$index]).' '.formatHours(array_sum($pair)/60);
+					}
+					$html .= '<br><span class="opacitymedium">'.implode(' · ', $totals).'</span>';
+				}
+				if (in_array($action, array('create', 'edit'), true) && $user->hasRight('user', 'user', 'write') && $user->hasRight('timesheetweek', 'schedule', 'write')) {
+					$form = new Form($this->db);
+					$choices = array(-1 => $current ? $current->label : $langs->trans('TwUnassigned')) + $service->choices();
+					if ($current) {
+						$choices[0] = $langs->trans('TwEnd');
+						unset($choices[(int) $current->fk_schedule]);
+					}
+					$html = $form->selectarray('twformula', $choices, GETPOSTISSET('twformula') ? GETPOSTINT('twformula') : -1);
+					$html .= '<input type="hidden" name="twprevious" value="'.(int) ($current->rowid ?? 0).'"> ';
+					$html .= $langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
+				}
+				foreach ($periods as $next) {
+					$html .= '<br>'.dol_print_date($this->db->jdate($next->date_start), 'day').' · <a href="'.dol_buildpath('/timesheetweek/schedule.php', 1).'?id='.(int) $next->fk_schedule.'">'.dol_escape_htmltag($next->label).'</a>';
+				}
+				$this->resprints = '<tr><td>'.$langs->trans('TwFormula').'</td><td>'.$html.'</td></tr>';
+			} catch (RuntimeException $e) {
+				$this->resprints = '<tr><td colspan="2">'.$langs->trans('TwScheduleError').'</td></tr>';
+			}
+			return 0;
+		}
+
         if (!$this->isUserBankPage()) {
             return 0;
         }
@@ -1350,7 +1404,16 @@ class ActionsTimesheetweek
         if ($num <= 0) {
             $out .= '<tr class="oddeven"><td colspan="6"><span class="opacitymedium">'.$langs->trans('None').'</span></td></tr>';
         } else {
-            while (is_object($obj = $this->db->fetch_object($resql))) {
+            require_once __DIR__.'/twschedule.class.php';
+            $sheets = array();
+            while (is_object($obj = $this->db->fetch_object($resql))) $sheets[] = $obj;
+            try {
+                TwSchedule::addHolidayTotals($this->db, $sheets);
+            } catch (RuntimeException $e) {
+                $this->db->free($resql);
+                return '<div class="error">'.$langs->trans('TwScheduleError').'</div>';
+            }
+            foreach ($sheets as $obj) {
                 $out .= '<tr class="oddeven">';
                 $out .= '<td class="nowraponall">'.$this->getTimesheetWeekNomUrlFromRow($obj).'</td>';
                 $out .= '<td class="center nowraponall">'.sprintf('%02d / %d', (int) $obj->week, (int) $obj->year).'</td>';
@@ -1494,7 +1557,16 @@ class ActionsTimesheetweek
         return 0;
     }
 
-    /**
+    /** Keep the schedule label from masking a.label in the native Agenda result. */
+	public function showActionsDoneListSelect($parameters, &$object = null, &$action = '', $hookmanager = null)
+	{
+		if (($parameters['filterobj'] ?? null) instanceof TwFormula && isset($parameters['sql']) && is_string($parameters['sql'])) {
+			$parameters['sql'] = preg_replace('/,\s*o\.label(?=\s*(?:,|$))/', ', o.label AS schedule_label', $parameters['sql']) ?? $parameters['sql'];
+		}
+		return 0;
+	}
+
+	/**
      * Make the custom object resolvable by Dolibarr generic object helpers.
      *
      * @param array        $parameters  Hook parameters
@@ -1520,6 +1592,14 @@ class ActionsTimesheetweek
 			return 0;
 		}
 
+		if (in_array($elementType, array('twformula', 'twformula@timesheetweek'), true)) {
+			$this->results = array(
+				'module'=>'timesheetweek', 'element'=>'twformula', 'table_element'=>'timesheetweek_schedule',
+				'subelement'=>'twformula', 'classpath'=>'timesheetweek/class', 'classfile'=>'twformula',
+				'classname'=>'TwFormula', 'picto'=>'user', 'parent_element'=>'',
+			);
+			return 0;
+		}
 		if (!in_array($elementType, array('timesheetweek', 'timesheetweek@timesheetweek'), true)) {
 			return 0;
 		}

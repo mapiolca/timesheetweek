@@ -1,5 +1,18 @@
 # CHANGELOG MODULE TIMESHEETWEEK FOR [DOLIBARR ERP CRM](https://www.dolibarr.org)
 
+## 2.1.0 (non publiée / unreleased)
+
+- Les totaux incluent les heures prévues les jours fériés sans pointage sur tâche. / Totals include scheduled public holiday hours on dates without positive task time.
+
+- Correction, réactivation et suppression des affectations avec suivi Agenda. Clôture automatique à la désactivation du salarié dans l’entité courante. / Edit, resume and delete assignments with Agenda tracking. Disabling an employee closes assignments in the current entity.
+- La synthèse PDF indique les semaines sélectionnées par année ISO, sans inclure les semaines intermédiaires non sélectionnées. / PDF summaries list selected weeks by ISO year, preserving gaps.
+- Un même événement Agenda apparaît sur la formule et la fiche du salarié pour les nouvelles affectations, fins et annulations, sans reprise rétroactive. / New assignments, endings and cancellations share one Agenda event across both cards. No backfill.
+- Fiche native, onglet Salariés et historique des affectations. Après rechargement, activer les trois événements TIMESHEETWEEK_SCHEDULE_* dans l’Agenda natif. / Native schedule card and employee history. Enable the three schedule events in Agenda after reloading the module.
+- Formules hebdomadaires par demi-journée, affectations datées depuis la formule et la fiche salarié, contrôle du contrat et du forfait jours. / Weekly schedules with dated assignments from either form, contract and daily-rate checks.
+- Priorité des fériés sur les congés et RTT, valorisation distincte des heures travaillées, soumission sans ligne pour les semaines entièrement couvertes et adaptation des relances. / Public holiday priority, separate absence credits, fully covered weeks without time entries and updated reminders.
+- L’approbation conserve un instantané des absences pour les PDF individuels et récapitulatifs. Les anciennes feuilles sans instantané restent calculées à la lecture. / Approval freezes absence data for both PDFs. Older sheets without snapshots are calculated on demand.
+- Réactiver le module par entité pour créer les trois tables, enregistrer le menu, les droits et le hook utilisateur. Attribuer les droits et vérifier le calendrier avant les affectations. / Reactivate per entity to install three tables, menu, permissions and user hook. Grant permissions and verify holidays before assigning employees.
+
 ## 2.0.5 (2026-11-16)
 
 - Empêche les rappels avant leur échéance et les renvois toutes les cinq minutes ; les lancements immédiats natifs respectent la date, le test administrateur reste disponible. / Prevents reminders before their due date and repeated sends every five minutes; native immediate runs respect the date while the administrator test remains available.

@@ -178,6 +178,6 @@ if ($saveResult < 0) {
 dol_syslog('TimesheetWeek mobile draft autosaved for sheet '.$object->id, LOG_DEBUG);
 timesheetweekAutosaveResponse(true, $langs->transnoentities('TimesheetWeekAutosaveSaved'), 200, array(
 	'revision' => (int) $object->tms,
-	'totalHours' => (float) $object->total_hours,
+	'totalHours' => (float) $object->total_hours + (float) $object->context['holiday_hours'],
 	'overtimeHours' => (float) $object->overtime_hours,
 ));
