@@ -155,10 +155,12 @@
 					total += parseFloat((config.dailyRateHours || {})[field.value]) || 0;
 				} else {
 					var hours = parseHours(field.value);
-					if (hours > 0) worked[field.name.split('_').pop()] = true;
+					var key = field.name.split('_').pop();
+					if (hours > 0) worked[key] = (worked[key] || 0) + hours;
 					total += hours;
 				}
 			});
+			if (!config.dailyRate) window.twUpdateSummary(worked, formatHours);
 			Object.keys(config.holidayHours || {}).forEach(function (day) {
 				if (!config.dailyRate && !worked[day]) total += config.holidayHours[day];
 			});

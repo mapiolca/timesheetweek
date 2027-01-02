@@ -373,6 +373,7 @@ function updateTotals(){
 		if(rowT>0) $(this).find(".task-total").text(formatFn(rowT));
 	});
 
+	if (!isDailyRateMode) window.twUpdateSummary(dayTotals, formatHours);
 	var taskHours = grand, holidayTotal = 0;
 	// EN: Reflect the new per-day totals after iterating over every input cell.
 	// FR: Répercute les nouveaux totaux journaliers après l'analyse de chaque cellule de saisie.

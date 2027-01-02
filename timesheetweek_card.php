@@ -1183,10 +1183,12 @@ JS;
 		accessforbidden();
 	}
 
+	$cardScripts = array('/timesheetweek/js/schedule_summary.js');
 	if ($isMobileLayout) {
-		llxHeader('', $title, '', '', 0, 0, array('/timesheetweek/js/timesheetweek_card_mobile.js'), array('/timesheetweek/css/timesheetweek_card_mobile.css'), '', 'timesheetweek-mobile');
+		$cardScripts[] = '/timesheetweek/js/timesheetweek_card_mobile.js';
+		llxHeader('', $title, '', '', 0, 0, $cardScripts, array('/timesheetweek/css/timesheetweek_card_mobile.css'), '', 'timesheetweek-mobile');
 	} else {
-		llxHeader('', $title);
+		llxHeader('', $title, '', '', 0, 0, $cardScripts);
 	}
 
 	// Head + banner
@@ -1463,12 +1465,13 @@ JS;
 				$ot = max(0.0, $th - $contractedHoursDisp);
 			}
 		}
-		$holidayPotential = $holidayCredits = $coverage = array();
+		$calendar = $holidayPotential = $holidayCredits = $coverage = array();
 		$worked = $object->taskHoursByDate();
 		$calendarError = false;
 		try {
 			$datesForTotals = TwSchedule::dates((int) $object->year, (int) $object->week);
 			$coverage = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, $datesForTotals, (int) $object->id);
+			$calendar = $coverage;
 			$holidayPotential = TwSchedule::holidayHours($coverage, array());
 			$coverage = TwSchedule::effectiveCoverage($coverage, $worked);
 			$holidayCredits = TwSchedule::holidayHours($coverage, array());
@@ -1649,6 +1652,8 @@ $hasLegacyHalfDayDailyRate = true;
 		try {
 			if ($calendarError) throw new RuntimeException('TwScheduleError');
 			$details = array();
+			$summaryDays = array();
+			$remaining = TwSchedule::remaining($coverage, $worked);
 			foreach ($weekdates as $key => $date) {
 				if (!isset($coverage[$date])) {
 					continue;
@@ -1656,16 +1661,20 @@ $hasLegacyHalfDayDailyRate = true;
 				$marker = $coverage[$date];
 				$marker['label'] = TwSchedule::label($marker, $langs);
 				$holidayMarkerByDay[$key] = $marker;
-				if ($marker['label'] !== '') {
-					$details[] = dol_print_date(dol_stringtotime($date), 'day').' · '.dol_escape_htmltag($marker['label']);
+				$day = $calendar[$date];
+				$holiday = isset($holidayPotential[$date]);
+				$summaryDays[$key] = array('expected' => $day['expected'], 'minutes' => $day['minutes'], 'holiday' => $holiday);
+				$label = $remaining === null ? $marker['label'] : TwSchedule::label($day, $langs);
+				if ($label !== '') {
+					$attrs = $holiday && $remaining !== null ? ' data-tw-holiday="'.$key.'"'.($marker['label'] === '' ? ' hidden' : '') : '';
+					$details[] = '<span'.$attrs.'>'.dol_print_date(dol_stringtotime($date), 'day').' · '.dol_escape_htmltag($label).($remaining !== null ? ' &nbsp; | &nbsp; ' : '').'</span>';
 				}
 			}
-			$remaining = TwSchedule::remaining($coverage, $worked);
 			if ($remaining !== null) {
-				$details[] = $langs->trans('TwAbsenceHours').' '.formatHours(array_sum(array_column($coverage, 'minutes'))/60);
-				$details[] = $langs->trans('TwRemaining').' '.formatHours($remaining/60);
-			}
-			if ($details) {
+				$details = implode('', $details).$langs->trans('TwAbsenceHours').' <span id="tw-absence">'.formatHours(array_sum(array_column($coverage, 'minutes'))/60).'</span> &nbsp; | &nbsp; ';
+				$details .= $langs->trans('TwRemaining').' <span id="tw-remaining">'.formatHours($remaining/60).'</span>';
+				print '<div class="info" id="tw-summary" data-days="'.dol_escape_htmltag(json_encode($summaryDays)).'">'.$details.'</div>';
+			} elseif ($details) {
 				print '<div class="info">'.implode(' &nbsp; | &nbsp; ', $details).'</div>';
 			}
 		} catch (RuntimeException $e) {
