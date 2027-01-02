@@ -79,6 +79,13 @@
 		Array.prototype.forEach.call(root.querySelectorAll('[data-tw-day]'), function (button) {
 			button.addEventListener('click', function () {
 				activateDay(button.getAttribute('data-tw-day'), button);
+				if (dayNavigation) {
+					var bounds = dayNavigation.getBoundingClientRect();
+					var item = button.getBoundingClientRect();
+					if (item.left < bounds.left || item.right > bounds.right) {
+						dayNavigation.scrollLeft += item.left - bounds.left;
+					}
+				}
 			});
 		});
 
