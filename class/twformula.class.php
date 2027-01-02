@@ -58,7 +58,7 @@ class TwFormula extends CommonObject
 	{
 		global $langs;
 		$langs->load('timesheetweek@timesheetweek');
-		$verb = array('Create'=>'CREATE', 'Delete'=>'DELETE', 'Update'=>'UPDATE', 'Assign'=>'UPDATE', 'End'=>'UPDATE', 'Cancel'=>'UPDATE');
+		$verb = array('Create'=>'CREATE', 'Delete'=>'DELETE', 'Update'=>'UPDATE', 'Assign'=>'UPDATE', 'End'=>'UPDATE', 'Cancel'=>'UPDATE', 'Correct'=>'UPDATE', 'Erase'=>'UPDATE', 'Resume'=>'UPDATE');
 		if ($uid) {
 			$employee = new User($this->db);
 			if ($employee->fetch($uid) <= 0) throw new RuntimeException('TwScheduleError');

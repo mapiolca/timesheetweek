@@ -44,26 +44,24 @@ final class TwSchedule
 			.' WHERE a.entity='.$this->entity.' AND a.fk_user='.$uid." AND a.date_start<='".$this->db->escape($to)."' AND (a.date_end IS NULL OR a.date_end>='".$this->db->escape($from)."') ORDER BY a.date_start".($lock ? ' FOR UPDATE' : ''));
 	}
 
-	public static function effectiveDate(): string
+	public static function effectiveDate(string $prefix = 'tweffect'): string
 	{
-		$d = GETPOSTINT('tweffectday');
-		$m = GETPOSTINT('tweffectmonth');
-		$y = GETPOSTINT('tweffectyear');
+		$d = GETPOSTINT($prefix.'day');
+		$m = GETPOSTINT($prefix.'month');
+		$y = GETPOSTINT($prefix.'year');
 		if ($y < 1000 || $y > 9999 || !checkdate($m, $d, $y)) {
 			throw new RuntimeException('TwInvalidDate');
 		}
 		return sprintf('%04d-%02d-%02d', $y, $m, $d);
 	}
 
-	/** Caller owns the transaction. Serialize competing assignments on the employee. */
-	public function assign(User $actor, int $uid, int $id, string $start, int $replace = 0): void
+	private function checkAssignment(int $uid, int $id, string $start): void
 	{
 		$p = MAIN_DB_PREFIX;
 		$employee = $this->rows("SELECT u.rowid,u.weeklyhours FROM ".$p."user u WHERE u.rowid=".$uid." AND u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".tw_sql_user_has_entity_access('u', (string) $this->entity).' FOR UPDATE')[0] ?? null;
 		if (!$employee || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $start) || !checkdate((int) substr($start, 5, 2), (int) substr($start, 8, 2), (int) $start)) {
 			throw new RuntimeException('TwScheduleError');
 		}
-		$table = $p.'timesheetweek_assignment';
 		if ($id) {
 			$s = $this->rows('SELECT * FROM '.$p.'timesheetweek_schedule WHERE entity='.$this->entity.' AND active=1 AND rowid='.$id.' FOR UPDATE')[0] ?? null;
 			if (!$s || (bool) $s->day_package !== $this->dailyRate($uid)) {
@@ -73,6 +71,67 @@ final class TwSchedule
 				throw new RuntimeException('TwMismatch');
 			}
 		}
+	}
+
+	/** Caller holds the transaction. Compare the displayed period after locking the employee. */
+	public function revise(User $actor, int $id, int $key, string $original, string $operation): void
+	{
+		$table = MAIN_DB_PREFIX.'timesheetweek_assignment';
+		$where = ' WHERE entity='.$this->entity.' AND fk_schedule='.$id.' AND rowid='.$key;
+		$row = $this->rows('SELECT fk_user FROM '.$table.$where)[0] ?? null;
+		if (!$row) throw new RuntimeException('TwConflict');
+		$uid = (int) $row->fk_user;
+		if (!$this->rows('SELECT u.rowid FROM '.MAIN_DB_PREFIX.'user u WHERE u.rowid='.$uid.' AND '.tw_sql_user_has_entity_access('u', (string) $this->entity).' FOR UPDATE')) {
+			throw new RuntimeException('ErrorForbidden');
+		}
+		$old = $this->rows('SELECT * FROM '.$table.$where.' AND fk_user='.$uid.' FOR UPDATE')[0] ?? null;
+		if (!$old || $original !== $old->date_start.'_'.$old->date_end) throw new RuntimeException('TwConflict');
+		if ($operation === 'erase') {
+			$this->write('DELETE FROM '.$table.$where);
+			$this->assignmentEvent($actor, $id, 'Erase', $uid, $old->date_start);
+			return;
+		}
+		$start = self::effectiveDate();
+		if ($operation === 'resume') {
+			if (!$old->date_end || $old->date_end >= $start) throw new RuntimeException('TwConflict');
+			$this->assign($actor, $uid, $id, $start, 0, true);
+			return;
+		}
+		if ($operation !== 'correct') throw new RuntimeException('TwConflict');
+		$end = GETPOST('twuntil', 'alpha') !== '' || GETPOSTINT('twuntilday') ? self::effectiveDate('twuntil') : null;
+		if ($end !== null && $end < $start) throw new RuntimeException('TwInvalidDate');
+		if ($old->date_start === $start && $old->date_end === $end) return;
+		$this->checkAssignment($uid, $id, $start);
+		foreach ($this->assignments($uid, $start, $end ?? '9999-12-31', true) as $other) {
+			if ((int) $other->rowid !== $key) throw new RuntimeException('TwConflict');
+		}
+		$this->write("UPDATE ".$table." SET date_start='".$start."', date_end=".($end === null ? 'NULL' : "'".$end."'").$where);
+		$this->assignmentEvent($actor, $id, 'Correct', $uid, $start);
+	}
+
+	/** User::setstatus has written statut but has not refreshed the User object yet. */
+	public function closeDisabled(User $actor, int $uid): void
+	{
+		if (!$this->rows('SELECT u.rowid FROM '.MAIN_DB_PREFIX.'user u WHERE u.rowid='.$uid.' AND u.statut=0 AND '.tw_sql_user_has_entity_access('u', (string) $this->entity).' FOR UPDATE')) return;
+		$today = date('Y-m-d', dol_now());
+		$table = MAIN_DB_PREFIX.'timesheetweek_assignment';
+		foreach ($this->assignments($uid, $today, '9999-12-31', true) as $period) {
+			$where = ' WHERE entity='.$this->entity.' AND fk_user='.$uid.' AND rowid='.(int) $period->rowid;
+			if ($period->date_start >= $today) {
+				$this->write('DELETE FROM '.$table.$where);
+				$this->assignmentEvent($actor, (int) $period->fk_schedule, 'Cancel', $uid, $period->date_start);
+			} else {
+				$this->write("UPDATE ".$table." SET date_end=DATE_SUB('".$today."', INTERVAL 1 DAY)".$where);
+				$this->assignmentEvent($actor, (int) $period->fk_schedule, 'End', $uid, $today);
+			}
+		}
+	}
+
+	/** Caller owns the transaction. Serialize competing assignments on the employee. */
+	public function assign(User $actor, int $uid, int $id, string $start, int $replace = 0, bool $resume = false): void
+	{
+		$this->checkAssignment($uid, $id, $start);
+		$table = MAIN_DB_PREFIX.'timesheetweek_assignment';
 		$overlap = $this->assignments($uid, $start, '9999-12-31', true);
 		if ($overlap) {
 			$old = $overlap[0];
@@ -100,7 +159,7 @@ final class TwSchedule
 			return;
 		}
 		$this->write("INSERT INTO ".$table." (entity,fk_user,fk_schedule,date_start) VALUES (".$this->entity.",".$uid.",".$id.",'".$start."')");
-		$this->assignmentEvent($actor, $id, 'Assign', $uid, $start);
+		$this->assignmentEvent($actor, $id, $resume ? 'Resume' : 'Assign', $uid, $start);
 	}
 
 	private function assignmentEvent(User $actor, int $id, string $reason, int $uid, string $start): void

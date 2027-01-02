@@ -160,4 +160,33 @@ $service->assign($actor, 5,0,'2027-01-15',(int) $active->rowid);
 checkSchedule(!$service->assignments(5,'2027-01-15','2027-01-15'), 'end assignment');
 checkSchedule(array_column(TwFormula::$events, 1) === array('Assign','End','Assign','End','Assign','Assign','Assign','End'), 'one event per changed formula');
 checkSchedule(TwFormula::$events[3] === array(2,'End',1,'2027-01-01') && TwFormula::$events[4] === array(1,'Assign',1,'2027-01-01'), 'both sides of user transfer');
+function dol_now() { return strtotime('2027-01-20 12:00'); }
+$key = (int) $active->rowid;
+$_POST['tweffectday'] = 2;
+$_POST['twuntilday'] = 12;
+$_POST['twuntilmonth'] = 1;
+$_POST['twuntilyear'] = 2027;
+$service->revise($actor,1,$key,'2027-01-01_2027-01-14','correct');
+$_POST['tweffectday'] = 15;
+$service->revise($actor,1,$key,'2027-01-02_2027-01-12','resume');
+checkSchedule(!$service->assignments(5,'2027-01-13','2027-01-14'), 'resume preserves gap');
+$_POST['tweffectday'] = 2;
+$_POST['twuntilday'] = 15;
+try {
+	$service->revise($actor,1,$key,'2027-01-02_2027-01-12','correct');
+	throw new LogicException('Overlap accepted');
+} catch (RuntimeException $e) {
+	checkSchedule($e->getMessage() === 'TwConflict','inclusive overlap');
+}
+$service->revise($actor,1,$key,'2027-01-02_2027-01-12','erase');
+checkSchedule(!$service->assignments(5,'2027-01-02','2027-01-12'),'erase');
+$current = $service->assignments(5,'2027-01-15','2027-01-15')[0];
+$service->assign($actor,5,2,'2027-02-01',(int) $current->rowid);
+$db->query('UPDATE test_user SET statut=0 WHERE rowid=5');
+checkSchedule($trigger->runTrigger('USER_ENABLEDISABLE',$target,$actor,null,$conf) === 1,'disable');
+checkSchedule(count($service->assignments(5,'2027-01-19','2027-01-19')) === 1 && !$service->assignments(5,'2027-01-20','9999-12-31'),'disable preserves past only');
+checkSchedule(array_slice(array_column(TwFormula::$events,1),-7) === array('Correct','Resume','Erase','End','Assign','End','Cancel'), 'event sequence');
+$db->query('UPDATE test_user SET statut=1 WHERE rowid=5');
+$trigger->runTrigger('USER_ENABLEDISABLE',$target,$actor,null,$conf);
+checkSchedule(!$service->assignments(5,'2027-01-20','9999-12-31'),'enable does not restore assignment');
 echo "Schedule tests passed (SQLite simulation).\n";

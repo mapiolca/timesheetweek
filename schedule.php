@@ -18,7 +18,7 @@ $service = new TwSchedule($db, $entity);
 $form = new Form($db);
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
-$tab = in_array($action, array('assign','end'), true) ? 'employees' : GETPOST('tab', 'aZ09');
+$tab = in_array($action, array('assign','end','correct','resume','erase'), true) ? 'employees' : GETPOST('tab', 'aZ09');
 if (GETPOSTISSET('search_agenda_label')) $tab = 'agenda';
 if (!in_array($tab, array('employees', 'agenda'), true) || $action === 'edit') $tab = 'card';
 $canAgenda = isModEnabled('agenda') && ($user->hasRight('agenda', 'myactions', 'read') || $user->hasRight('agenda', 'allactions', 'read'));
@@ -29,13 +29,15 @@ $links = MAIN_DB_PREFIX.'timesheetweek_assignment';
 $where = ' WHERE entity='.$entity.' AND rowid='.$id;
 $today = date('Y-m-d', dol_now());
 $hookmanager->initHooks(array('timesheetweekschedule'));
-if (in_array($action, array('save','assign','end','delete'), true)) {
-	if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !GETPOST('token', 'alpha') || ($action === 'delete' ? !$canDelete : !$canWrite)) {
+if (in_array($action, array('save','assign','end','correct','resume','erase','delete'), true)) {
+	if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !GETPOST('token', 'alpha') || (in_array($action, array('delete','erase'), true) ? !$canDelete : !$canWrite)) {
 		accessforbidden();
 	}
 	try {
 		if (!$db->begin()) throw new RuntimeException('TwScheduleError');
-		if ($action === 'end') {
+		if (in_array($action, array('correct','resume','erase'), true)) {
+			$service->revise($user, $id, GETPOSTINT('assignment'), GETPOST('original', 'alphanohtml'), $action);
+		} elseif ($action === 'end') {
 			$assignment = GETPOSTINT('assignment');
 			$existing = $service->rows('SELECT fk_user,date_start FROM '.$links.' WHERE entity='.$entity.' AND fk_schedule='.$id.' AND rowid='.$assignment)[0] ?? null;
 			if (!$existing) throw new RuntimeException('TwConflict');
@@ -172,7 +174,7 @@ try {
 			$sortorder = GETPOST('sortorder','aZ09') === 'ASC' ? 'ASC' : 'DESC';
 			show_actions_done($conf, $langs, $db, $row, null, 0, GETPOST('actioncode','array'), '', $filters, $sortfield, $sortorder, 'timesheetweek');
 		} elseif ($id && $tab === 'employees') {
-			if ($canWrite) {
+			if ($canWrite && !GETPOSTINT('period')) {
 				$eligible = $service->rows("SELECT u.rowid,u.lastname,u.firstname,u.login FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields x ON x.fk_object=u.rowid WHERE u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".$scope." AND COALESCE(x.lmdb_daily_rate,0)=".(int) $row->day_package." AND NOT EXISTS (SELECT 1 FROM ".$links." a WHERE a.entity=".$entity." AND a.fk_user=u.rowid AND (a.date_end IS NULL OR a.date_end>='".$today."')) ORDER BY u.lastname,u.firstname");
 				$options = array();
 				foreach ($eligible as $u) $options[$u->rowid] = $u->firstname.' '.$u->lastname.' ('.$u->login.')';
@@ -183,18 +185,44 @@ try {
 				print '<button class="button">'.$langs->trans('Add').'</button></form>';
 			}
 			print load_fiche_titre($langs->trans('TwAssignments'), '', 'user');
-			$staff = $service->rows('SELECT a.*,u.lastname,u.firstname FROM '.$links.' a JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid=a.fk_user WHERE a.entity='.$entity.' AND a.fk_schedule='.$id.' AND '.$scope.' ORDER BY a.date_start DESC,u.lastname');
+			$staff = $service->rows('SELECT a.*,u.statut,u.lastname,u.firstname FROM '.$links.' a JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid=a.fk_user WHERE a.entity='.$entity.' AND a.fk_schedule='.$id.' AND '.$scope.' ORDER BY a.date_start DESC,u.lastname');
 			print '<div class="div-table-responsive-no-min"><table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('User').'</td><td>'.$langs->trans('DateStart').'</td><td>'.$langs->trans('DateEnd').'</td><td>'.$langs->trans('Status').'</td><td></td></tr>';
 			foreach ($staff as $member) {
 				print '<tr class="oddeven"><td><a href="'.DOL_URL_ROOT.'/user/card.php?id='.(int) $member->fk_user.'">'.dol_escape_htmltag($member->firstname.' '.$member->lastname).'</a></td><td>'.dol_print_date($db->jdate($member->date_start),'day').'</td><td>'.($member->date_end ? dol_print_date($db->jdate($member->date_end),'day') : '').'</td><td>';
 				[$state, $color] = $member->date_start > $today ? array('TwUpcoming','info')
 					: ($member->date_end && $member->date_end < $today ? array('TwEnded','secondary') : array('TwCurrent','success'));
 				print dolGetBadge($langs->trans($state), '', $color).'</td><td class="right">';
-				if ($canWrite && !$member->date_end) {
+				$key = (int) $member->rowid;
+				$back = $url.'?id='.$id.'&amp;tab=employees';
+				$actions = array();
+				if ($canWrite && $member->statut) {
+					$actions['correct'] = 'Modify';
+					if ($state === 'TwEnded') $actions['resume'] = 'TwResume';
+				}
+				if ($canDelete) $actions['erase'] = 'Delete';
+				foreach ($actions as $mode => $label) {
+					print '<a class="marginleftonly" href="'.$back.'&amp;period='.$key.'&amp;mode='.$mode.'">'.$langs->trans($label).'</a>';
+				}
+				if ($canWrite && $member->statut && $state !== 'TwEnded') {
 					$endLabel = $member->date_start >= $today ? 'TwCancelAssignment' : 'TwEndToday';
-					print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="end"><button class="button small" name="assignment" value="'.(int) $member->rowid.'">'.$langs->trans($endLabel).'</button></form>';
+					print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="end"><button class="button small" name="assignment" value="'.$key.'">'.$langs->trans($endLabel).'</button></form>';
 				}
 				print '</td></tr>';
+				$mode = GETPOST('mode', 'aZ09');
+				if (GETPOSTINT('period') === $key && isset($actions[$mode])) {
+					print '<tr><td colspan="5"><form method="post" action="'.$url.'">'.$hidden;
+					print '<input type="hidden" name="assignment" value="'.$key.'"><input type="hidden" name="action" value="'.$mode.'">';
+					print '<input type="hidden" name="original" value="'.dol_escape_htmltag($member->date_start.'_'.$member->date_end).'">';
+					if ($mode === 'erase') {
+						print $langs->trans('TwEraseConfirm');
+					} else {
+						print $langs->trans('DateStart').' '.$form->selectDate($mode === 'resume' ? dol_now() : $db->jdate($member->date_start), 'tweffect');
+						if ($mode === 'correct') {
+							print ' '.$langs->trans('DateEnd').' '.$form->selectDate($member->date_end ? $db->jdate($member->date_end) : -1, 'twuntil', 0, 0, 1);
+						}
+					}
+					print ' <button class="'.($mode === 'erase' ? 'butActionDelete' : 'button').'">'.$langs->trans($mode === 'correct' ? 'Save' : $actions[$mode]).'</button> <a href="'.$back.'">'.$langs->trans('Cancel').'</a></form></td></tr>';
+				}
 			}
 			if (!$staff) print '<tr class="oddeven"><td colspan="5" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
 			print '</table></div>';

@@ -54,6 +54,18 @@ class InterfaceTimesheetWeekTriggers extends DolibarrTriggers
 			return 0;
 		}
 
+		if ($object instanceof User && $action === 'USER_ENABLEDISABLE') {
+			try {
+				// Lifecycle invariant in the native user transaction, scoped to this entity.
+				$service = new TwSchedule($this->db, (int) $conf->entity);
+				$service->closeDisabled($user, (int) $object->id);
+				return 1;
+			} catch (RuntimeException $e) {
+				$this->error = $e->getMessage();
+				return -1;
+			}
+		}
+
 		if ($object instanceof User && in_array($action, array('USER_CREATE', 'USER_MODIFY'), true)
 			&& ($object->context['tw_assignment'] ?? '') === $action) {
 			unset($object->context['tw_assignment']);
