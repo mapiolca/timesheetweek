@@ -169,6 +169,7 @@ body.timesheetweek-mobile .tabsAction.tw-mobile-actions .tw-mobile-action:disabl
 	}
 	body.timesheetweek-mobile .tabsAction.tw-mobile-actions > :is(a, button).tw-mobile-action {
 		flex: 1 0 84px;
+		margin-bottom: 0 !important; /* Neutralize the theme spacing on action links. */
 		min-width: 0;
 		flex-direction: column;
 		gap: 3px;
