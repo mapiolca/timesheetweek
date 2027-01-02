@@ -216,7 +216,11 @@ try {
 				print '</td></tr>';
 				$mode = GETPOST('mode', 'aZ09');
 				if (GETPOSTINT('period') === $key && isset($actions[$mode])) {
-					print '<tr><td colspan="5"><form method="post" action="'.$url.'">'.$hidden;
+					print '<tr><td colspan="5"><form id="twPeriod" title="'.dol_escape_htmltag($langs->transnoentities($actions[$mode])).'" method="post" action="'.$url.'">'.$hidden;
+					print '<p><strong>'.dol_escape_htmltag($member->firstname.' '.$member->lastname).'</strong> · '.dol_escape_htmltag($row->label).'</p>';
+					print '<p>'.$langs->trans('DateStart').' '.dol_print_date($db->jdate($member->date_start), 'day');
+					if ($member->date_end) print ' · '.$langs->trans('DateEnd').' '.dol_print_date($db->jdate($member->date_end), 'day');
+					print '</p>';
 					print '<input type="hidden" name="assignment" value="'.$key.'"><input type="hidden" name="action" value="'.$mode.'">';
 					print '<input type="hidden" name="original" value="'.dol_escape_htmltag($member->date_start.'_'.$member->date_end).'">';
 					if ($mode === 'end') {
@@ -226,10 +230,22 @@ try {
 					} else {
 						print $langs->trans('DateStart').' '.$form->selectDate($mode === 'resume' ? dol_now() : $db->jdate($member->date_start), 'tweffect');
 						if ($mode === 'correct') {
-							print ' '.$langs->trans('DateEnd').' '.$form->selectDate($member->date_end ? $db->jdate($member->date_end) : -1, 'twuntil', 0, 0, 1);
+							print '<br>'.$langs->trans('DateEnd').' '.$form->selectDate($member->date_end ? $db->jdate($member->date_end) : -1, 'twuntil', 0, 0, 1);
 						}
 					}
-					print ' <button class="'.($mode === 'erase' ? 'butActionDelete' : 'button').'">'.$langs->trans($mode === 'correct' ? 'Save' : $actions[$mode]).'</button> <a href="'.$back.'">'.$langs->trans('Cancel').'</a></form></td></tr>';
+					print '<div class="center tabsAction"><button type="submit" class="'.($mode === 'erase' ? 'butActionDelete' : 'button').'">'.$langs->trans($mode === 'correct' ? 'Save' : $actions[$mode]).'</button> <a id="twCancel" class="button button-cancel" href="'.$back.'">'.$langs->trans('Cancel').'</a></div></form>';
+					print '<script nonce="'.getNonce().'">
+						jQuery(function ($) {
+							var form = $("#twPeriod");
+							if (!$.fn.dialog) return;
+							form.closest("tr").hide();
+							form.dialog({
+								modal: true, resizable: false, height: "auto",
+								width: Math.min(520, $(window).width() - 24),
+								close: function () { window.location.assign($("#twCancel").attr("href")); }
+							});
+						});
+					</script></td></tr>';
 				}
 			}
 			if (!$staff) print '<tr class="oddeven"><td colspan="5" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
