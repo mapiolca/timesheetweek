@@ -176,7 +176,7 @@ try {
 		} elseif ($id && $tab === 'employees') {
 			$back = $url.'?id='.$id.'&amp;tab=employees';
 			$addTitle = $langs->trans('TwAddEmployees');
-			$plus = dolGetButtonTitle($addTitle, '', 'fa fa-plus-circle', $back.'&amp;mode=add', '', $canWrite);
+			$plus = dolGetButtonTitle($addTitle, '', 'fa fa-plus-circle', $url.'?id='.$id.'&tab=employees&mode=add', '', $canWrite);
 			print load_fiche_titre($langs->trans('TwAssignments'), $plus, 'user');
 			if ($canWrite && GETPOST('mode', 'aZ09') === 'add') {
 				$eligible = $service->rows("SELECT u.rowid,u.lastname,u.firstname,u.login FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields x ON x.fk_object=u.rowid WHERE u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".$scope." AND COALESCE(x.lmdb_daily_rate,0)=".(int) $row->day_package." AND NOT EXISTS (SELECT 1 FROM ".$links." a WHERE a.entity=".$entity." AND a.fk_user=u.rowid AND (a.date_end IS NULL OR a.date_end>='".$today."')) ORDER BY u.lastname,u.firstname");
