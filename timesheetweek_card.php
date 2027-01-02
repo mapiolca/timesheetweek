@@ -1185,8 +1185,11 @@ JS;
 
 	$cardScripts = array('/timesheetweek/js/schedule_summary.js');
 	if ($isMobileLayout) {
-		$cardScripts[] = '/timesheetweek/js/timesheetweek_card_mobile.js';
-		llxHeader('', $title, '', '', 0, 0, $cardScripts, array('/timesheetweek/css/timesheetweek_card_mobile.css'), '', 'timesheetweek-mobile');
+		$cardScripts[] = '/timesheetweek/js/timesheetweek_card_mobile.js?v='.dol_filemtime(__DIR__.'/js/timesheetweek_card_mobile.js');
+		// Avoid Dolibarr appending dynamic theme parameters to a versioned static stylesheet.
+		$mobileCss = dol_buildpath('/timesheetweek/css/timesheetweek_card_mobile.css', 1).'?v='.dol_filemtime(__DIR__.'/css/timesheetweek_card_mobile.css');
+		$mobileHead = '<link rel="stylesheet" href="'.dol_escape_htmltag($mobileCss).'">';
+		llxHeader($mobileHead, $title, '', '', 0, 0, $cardScripts, array(), '', 'timesheetweek-mobile');
 	} else {
 		llxHeader('', $title, '', '', 0, 0, $cardScripts);
 	}
