@@ -174,17 +174,21 @@ try {
 			$sortorder = GETPOST('sortorder','aZ09') === 'ASC' ? 'ASC' : 'DESC';
 			show_actions_done($conf, $langs, $db, $row, null, 0, GETPOST('actioncode','array'), '', $filters, $sortfield, $sortorder, 'timesheetweek');
 		} elseif ($id && $tab === 'employees') {
-			if ($canWrite && !GETPOSTINT('period')) {
+			$back = $url.'?id='.$id.'&amp;tab=employees';
+			$addTitle = $langs->trans('TwAddEmployees');
+			$plus = dolGetButtonTitle($addTitle, '', 'fa fa-plus-circle', $back.'&amp;mode=add', '', $canWrite);
+			print load_fiche_titre($langs->trans('TwAssignments'), $plus, 'user');
+			if ($canWrite && GETPOST('mode', 'aZ09') === 'add') {
 				$eligible = $service->rows("SELECT u.rowid,u.lastname,u.firstname,u.login FROM ".MAIN_DB_PREFIX."user u LEFT JOIN ".MAIN_DB_PREFIX."user_extrafields x ON x.fk_object=u.rowid WHERE u.employee=1 AND u.statut=1 AND COALESCE(u.fk_soc,0)=0 AND ".$scope." AND COALESCE(x.lmdb_daily_rate,0)=".(int) $row->day_package." AND NOT EXISTS (SELECT 1 FROM ".$links." a WHERE a.entity=".$entity." AND a.fk_user=u.rowid AND (a.date_end IS NULL OR a.date_end>='".$today."')) ORDER BY u.lastname,u.firstname");
 				$options = array();
 				foreach ($eligible as $u) $options[$u->rowid] = $u->firstname.' '.$u->lastname.' ('.$u->login.')';
-				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
-				print '<span class="fieldrequired">'.$langs->trans('Employees').'</span> ';
-				print $form->multiselectarray('twEmployees', $options, array(), 0, 0, 'minwidth300');
-				print ' '.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
-				print '<button class="button">'.$langs->trans('Add').'</button></form>';
+				print '<form id="twPeriod" title="'.dol_escape_htmltag($addTitle).'" method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
+				print '<p><strong>'.dol_escape_htmltag($row->label).'</strong></p>';
+				print '<span class="fieldrequired">'.$langs->trans('Employees').'</span><br>';
+				print $form->multiselectarray('twEmployees', $options, array(), 0, 0, 'centpercent');
+				print '<p>'.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
+				print '</p><div class="center"><button type="submit" class="button">'.$langs->trans('Add').'</button> <a id="twCancel" href="'.$back.'">'.$langs->trans('Cancel').'</a></div></form>';
 			}
-			print load_fiche_titre($langs->trans('TwAssignments'), '', 'user');
 			$staff = $service->rows('SELECT a.*,u.statut,u.lastname,u.firstname FROM '.$links.' a JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid=a.fk_user WHERE a.entity='.$entity.' AND a.fk_schedule='.$id.' AND '.$scope.' ORDER BY a.date_start DESC,u.lastname');
 			print '<div class="div-table-responsive-no-min"><table class="noborder centpercent"><tr class="liste_titre"><td>'.$langs->trans('User').'</td><td>'.$langs->trans('DateStart').'</td><td>'.$langs->trans('DateEnd').'</td><td>'.$langs->trans('Status').'</td><td></td></tr>';
 			foreach ($staff as $member) {
@@ -193,7 +197,6 @@ try {
 					: ($member->date_end && $member->date_end < $today ? array('TwEnded','secondary') : array('TwCurrent','success'));
 				print dolGetBadge($langs->trans($state), '', $color).'</td><td class="right nowraponall">';
 				$key = (int) $member->rowid;
-				$back = $url.'?id='.$id.'&amp;tab=employees';
 				$actions = array();
 				if ($canWrite && $member->statut) {
 					$actions['correct'] = 'Modify';
@@ -234,22 +237,30 @@ try {
 						}
 					}
 					print '<div class="center tabsAction"><button type="submit" class="'.($mode === 'erase' ? 'butActionDelete' : 'button').'">'.$langs->trans($mode === 'correct' ? 'Save' : $actions[$mode]).'</button> <a id="twCancel" class="button button-cancel" href="'.$back.'">'.$langs->trans('Cancel').'</a></div></form>';
-					print '<script nonce="'.getNonce().'">
-						jQuery(function ($) {
-							var form = $("#twPeriod");
-							if (!$.fn.dialog) return;
-							form.closest("tr").hide();
-							form.dialog({
-								modal: true, resizable: false, height: "auto",
-								width: Math.min(520, $(window).width() - 24),
-								close: function () { window.location.assign($("#twCancel").attr("href")); }
-							});
-						});
-					</script></td></tr>';
+					print '</td></tr>';
 				}
 			}
 			if (!$staff) print '<tr class="oddeven"><td colspan="5" class="opacitymedium">'.$langs->trans('NoRecordFound').'</td></tr>';
 			print '</table></div>';
+			// Use the native dialog footer while keeping date fields and multiple selections in a POST form.
+			print '<script nonce="'.getNonce().'">
+				jQuery(function ($) {
+					var form = $("#twPeriod");
+					if (!form.length || !$.fn.dialog) return;
+					var submit = form.find("button[type=submit]"), cancel = $("#twCancel");
+					submit.parent().hide();
+					form.closest("tr").hide();
+					form.dialog({
+						modal: true, resizable: false, height: "auto",
+						width: Math.min(520, $(window).width() - 24),
+						buttons: [
+							{text: submit.text(), click: function () { form[0].requestSubmit(); }},
+							{text: cancel.text(), click: function () { form.dialog("close"); }}
+						],
+						close: function () { window.location.assign(cancel.attr("href")); }
+					});
+				});
+			</script>';
 		} else {
 			if ($editing) {
 				print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="save">';

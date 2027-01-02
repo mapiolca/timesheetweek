@@ -585,3 +585,4 @@ TwEraseConfirm=Permanently delete this assignment period?
 TwEventCorrect=Corrected assignment of %s to %s starting on %s
 TwEventErase=Deleted assignment of %s to %s starting on %s
 TwEventResume=Reactivated assignment of %s to %s from %s
+TwAddEmployees=Assign employees
