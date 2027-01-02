@@ -191,7 +191,7 @@ try {
 				print '<tr class="oddeven"><td><a href="'.DOL_URL_ROOT.'/user/card.php?id='.(int) $member->fk_user.'">'.dol_escape_htmltag($member->firstname.' '.$member->lastname).'</a></td><td>'.dol_print_date($db->jdate($member->date_start),'day').'</td><td>'.($member->date_end ? dol_print_date($db->jdate($member->date_end),'day') : '').'</td><td>';
 				[$state, $color] = $member->date_start > $today ? array('TwUpcoming','info')
 					: ($member->date_end && $member->date_end < $today ? array('TwEnded','secondary') : array('TwCurrent','success'));
-				print dolGetBadge($langs->trans($state), '', $color).'</td><td class="right">';
+				print dolGetBadge($langs->trans($state), '', $color).'</td><td class="right nowraponall">';
 				$key = (int) $member->rowid;
 				$back = $url.'?id='.$id.'&amp;tab=employees';
 				$actions = array();
@@ -199,13 +199,19 @@ try {
 					$actions['correct'] = 'Modify';
 					if ($state === 'TwEnded') $actions['resume'] = 'TwResume';
 				}
+				if ($canWrite && $member->statut && $state !== 'TwEnded') {
+					$actions['end'] = $member->date_start >= $today ? 'TwCancelAssignment' : 'TwEndToday';
+				}
 				if ($canDelete) $actions['erase'] = 'Delete';
 				foreach ($actions as $mode => $label) {
-					print '<a class="marginleftonly" href="'.$back.'&amp;period='.$key.'&amp;mode='.$mode.'">'.$langs->trans($label).'</a>';
-				}
-				if ($canWrite && $member->statut && $state !== 'TwEnded') {
-					$endLabel = $member->date_start >= $today ? 'TwCancelAssignment' : 'TwEndToday';
-					print '<form method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="end"><button class="button small" name="assignment" value="'.$key.'">'.$langs->trans($endLabel).'</button></form>';
+					$title = $langs->transnoentities($label);
+					$icon = match ($mode) {
+						'correct' => img_edit($title),
+						'erase' => img_delete($title),
+						'resume' => img_picto($title, 'fa-play'),
+						'end' => img_picto($title, 'fa-stop-circle'),
+					};
+					print '<a class="marginleftonly" aria-label="'.dol_escape_htmltag($title).'" href="'.$back.'&amp;period='.$key.'&amp;mode='.$mode.'">'.$icon.'</a>';
 				}
 				print '</td></tr>';
 				$mode = GETPOST('mode', 'aZ09');
@@ -213,7 +219,9 @@ try {
 					print '<tr><td colspan="5"><form method="post" action="'.$url.'">'.$hidden;
 					print '<input type="hidden" name="assignment" value="'.$key.'"><input type="hidden" name="action" value="'.$mode.'">';
 					print '<input type="hidden" name="original" value="'.dol_escape_htmltag($member->date_start.'_'.$member->date_end).'">';
-					if ($mode === 'erase') {
+					if ($mode === 'end') {
+						print $langs->trans($actions[$mode]).' ?';
+					} elseif ($mode === 'erase') {
 						print $langs->trans('TwEraseConfirm');
 					} else {
 						print $langs->trans('DateStart').' '.$form->selectDate($mode === 'resume' ? dol_now() : $db->jdate($member->date_start), 'tweffect');
