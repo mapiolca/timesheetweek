@@ -27,6 +27,7 @@ class DoliDB {
 		$sql = preg_replace("/DATE_SUB\\(('[-0-9]+'), INTERVAL 1 DAY\\)/", "date($1,'-1 day')", $sql);
 		return $this->pdo->query($sql);
 	}
+	public function sanitize($s) { return preg_replace("/[^0-9,]/", "", $s); }
 	public function escape($s) { return str_replace("'", "''", $s); }
 	public function free($r) { $r->closeCursor(); }
 	public function fetch_object($r) { return $r->fetchObject(); }
@@ -108,6 +109,35 @@ checkSchedule($live[$week['Friday']]['am'] === '' && $live[$week['Friday']]['pm_
 checkSchedule(TwSchedule::remaining($live,array()) === 240, 'four hours outstanding');
 checkSchedule(TwSchedule::remaining($live,array($week['Friday']=>4)) === 0, 'Friday completed');
 checkSchedule(TwSchedule::remaining($live,array($week['Tuesday']=>4)) === 240, 'no cross-day offset');
+$monday = $week['Monday'];
+$friday = $week['Friday'];
+$two = $live;
+$two[$friday] = TwSchedule::day($friday, true, array(), $minutes);
+checkSchedule(array_sum(TwSchedule::holidayHours($two, array($monday=>0))) === 15.0, '8h and 7h credited even with zero entry');
+checkSchedule(TwSchedule::holidayHours($two, array($monday=>0.25)) === array($friday=>7.0), 'partial work cancels only Monday');
+checkSchedule(TwSchedule::remaining($two, array($monday=>0.25)) === 465, 'partial holiday work leaves 7h45');
+checkSchedule(TwSchedule::effectiveCoverage($two, array($monday=>2))[$monday]['locked'], 'override does not change permission');
+$db->query('CREATE TABLE test_user_extrafields(fk_object INTEGER,lmdb_daily_rate INTEGER)');
+$db->query('CREATE TABLE test_timesheet_week_line(entity INTEGER,fk_timesheet_week INTEGER,fk_task INTEGER,day_date TEXT,hours REAL)');
+$db->query("INSERT INTO test_timesheet_week_line VALUES (1,1,1,'$monday',0),(1,1,NULL,'$monday',1),(2,1,1,'$monday',1),(1,1,2,'$friday',4)");
+$sheet = (object) array('rowid'=>1,'entity'=>1,'fk_user'=>1,'status'=>0,'year'=>2026,'week'=>15,'total_hours'=>31.0);
+$readTotal = static function () use ($sheet, $db) {
+	$row = clone $sheet;
+	TwSchedule::addHolidayTotals($db, array($row));
+	return $row->total_hours;
+};
+checkSchedule($readTotal() === 39.0, 'list includes Monday despite unrelated lines');
+$db->query("INSERT INTO test_timesheet_week_line VALUES (1,1,5,'$monday',1),(1,1,6,'$monday',2)");
+$sheet->total_hours = 34.0;
+checkSchedule($readTotal() === 34.0, 'multiple tasks replace credit once');
+$db->query('DELETE FROM test_timesheet_week_line WHERE fk_task IN (5,6)');
+$sheet->total_hours = 31.0;
+checkSchedule($readTotal() === 39.0, 'credit returns after last task removed');
+$db->query('INSERT INTO test_user_extrafields VALUES (1,1)');
+checkSchedule($readTotal() === 31.0, 'daily rate excluded');
+$sheet->status = 4;
+checkSchedule($readTotal() === 39.0, 'frozen coverage survives schedule change');
+$db->query('DELETE FROM test_user_extrafields');
 $pdfSource = file_get_contents(__DIR__.'/../core/modules/timesheetweek/doc/pdf_standard_timesheetweek.modules.php');
 checkSchedule(strpos($pdfSource, 'new TwSchedule($this->db, $objectEntity)') !== false && strpos($pdfSource, '$objectEntity = (int) $object->entity;') !== false, 'PDF uses sheet entity');
 // Simulate hook dispatch and the native transaction, preserving production trigger code.

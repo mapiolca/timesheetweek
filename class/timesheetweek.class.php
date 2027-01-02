@@ -1060,7 +1060,7 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 		}
 
 		try {
-			$day = (new TwSchedule($this->db, (int) $this->entity))->coverage((int) $this->fk_user, array($entry['date']));
+			$day = (new TwSchedule($this->db, (int) $this->entity))->coverage((int) $this->fk_user, TwSchedule::dates((int) $this->year, (int) $this->week));
 			if (!empty($day[$entry['date']]['locked']) && !$user->hasRight('timesheetweek', 'disableallholiday')
 				&& !((int) $this->fk_user === (int) $user->id && $user->hasRight('timesheetweek', 'disableownholiday'))
 				&& !($user->hasRight('timesheetweek', 'disablechildholiday') && in_array((int) $this->fk_user, array_map('intval', $user->getAllChildIds()), true))) {
@@ -1148,12 +1148,25 @@ $sets[] = "zone1_count=".(int) ($this->zone1_count ?: 0);
 			$this->context = array();
 		}
 		$this->context['skip_document_generation'] = true;
+		$this->context['holiday_hours'] = array_sum(TwSchedule::holidayHours($day, $this->taskHoursByDate()));
 		if ($this->update($user, 1) < 0) {
 			$this->db->rollback();
 			return -1;
 		}
 		$this->db->commit();
 		return 1;
+	}
+
+	/** @return array<string,float> Positive task hours by ISO date, excluding day settings. */
+	public function taskHoursByDate(): array
+	{
+		$worked = array();
+		foreach ($this->lines as $line) {
+			if ($line->fk_task > 0 && $line->hours > 0) {
+				$worked[$line->day_date] = ($worked[$line->day_date] ?? 0) + (float) $line->hours;
+			}
+		}
+		return $worked;
 	}
 
 	/**

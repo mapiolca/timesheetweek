@@ -531,6 +531,14 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 			$this->error = $outputlangs->trans('TwScheduleError');
 			return -1;
 		}
+		$worked = array();
+		foreach ($hoursBy as $taskId => $entries) {
+			foreach ($entries as $date => $hours) {
+				if ($taskId > 0 && $hours > 0) $worked[$date] = ($worked[$date] ?? 0) + $hours;
+			}
+		}
+		$coverage = TwSchedule::effectiveCoverage($coverage, $worked);
+		$holidayCredits = TwSchedule::holidayHours($coverage, array());
 		$holidayDisplayByDay = array();
 		foreach ($weekdates as $key => $date) {
 			if (isset($coverage[$date])) {
@@ -700,9 +708,9 @@ class pdf_standard_timesheetweek extends ModelePDFTimesheetWeek
 				$htmlGrid .= '<tr style="background-color:#f7f7f7;">';
 				$htmlGrid .= '<td>'.tw_pdf_format_cell_html($outputlangs->trans('Total')).'</td>';
 				foreach ($days as $dayName) {
-					$htmlGrid .= '<td align="center">'.tw_pdf_format_cell_html(formatHours($dayTotalsHours[$dayName])).'</td>';
+					$htmlGrid .= '<td align="center">'.tw_pdf_format_cell_html(formatHours($dayTotalsHours[$dayName] + ($holidayCredits[$weekdates[$dayName]] ?? 0))).'</td>';
 				}
-				$htmlGrid .= '<td align="center">'.tw_pdf_format_cell_html(formatHours($grandHours)).'</td>';
+				$htmlGrid .= '<td align="center">'.tw_pdf_format_cell_html(formatHours($grandHours + array_sum($holidayCredits))).'</td>';
 				$htmlGrid .= '</tr>';
 				$worked = array();
 				foreach ($weekdates as $key => $date) {

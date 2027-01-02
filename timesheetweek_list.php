@@ -929,11 +929,11 @@ if (GETPOST('button_removefilter_x', 'alpha') || GETPOST('button_removefilter.x'
 /**
  * SQL
  */
-$sqlfields = "SELECT t.rowid, t.ref, t.fk_user, t.year, t.week, t.status, t.total_hours, t.overtime_hours,";
+$sqlfields = "SELECT t.rowid, t.entity, t.ref, t.fk_user, t.year, t.week, t.status, t.total_hours, t.overtime_hours,";
 if ($multicompanyEnabled) {
 	// EN: Include the entity column and its label in the result set when Multicompany is active.
 	// FR: Inclut la colonne entité et son libellé dans le jeu de résultats lorsque Multicompany est actif.
-	$sqlfields .= " t.entity, e.label as entity_label,";
+	$sqlfields .= " e.label as entity_label,";
 }
 // EN: Expose zone and meal counters in the list query.
 // FR: Expose les compteurs de zones et de paniers dans la requête de liste.
@@ -1031,11 +1031,26 @@ if (!getDolGlobalInt('MAIN_DISABLE_FULL_SCANLIST')) {
 if (!$sortfield) $sortfield = "t.rowid";
 if (!$sortorder) $sortorder = "DESC";
 $sqlList .= $db->order($sortfield, $sortorder);
-$sqlList .= $db->plimit($limit + 1, $offset);
+$sortByTotal = $sortfield === 't.total_hours';
+if (!$sortByTotal) $sqlList .= $db->plimit($limit + 1, $offset);
 
 $resql = $db->query($sqlList);
 if (!$resql) dol_print_error($db);
-$num = $resql ? $db->num_rows($resql) : 0;
+$sheetRows = array();
+while ($resql && is_object($sheet = $db->fetch_object($resql))) $sheetRows[] = $sheet;
+if ($resql) $db->free($resql);
+try {
+	foreach (array_chunk($sheetRows, 250) as $batch) TwSchedule::addHolidayTotals($db, $batch);
+} catch (RuntimeException $e) {
+	$sheetRows = array();
+	setEventMessages($langs->trans('TwScheduleError'), null, 'errors');
+}
+if ($sortByTotal) {
+	$direction = strtoupper($sortorder) === 'DESC' ? -1 : 1;
+	usort($sheetRows, static fn ($a, $b) => $direction * ($a->total_hours <=> $b->total_hours));
+	$sheetRows = array_slice($sheetRows, $offset, $limit ? $limit + 1 : null);
+}
+$num = count($sheetRows);
 
 /**
  * Header
@@ -1330,8 +1345,7 @@ $totalsAccumulator = array(
 $i = 0;
 $imax = ($limit ? min($num, $limit) : $num);
 while ($i < $imax) {
-        $obj = $db->fetch_object($resql);
-        if (!$obj) break;
+        $obj = $sheetRows[$i];
 
 	print '<tr class="oddeven">';
 

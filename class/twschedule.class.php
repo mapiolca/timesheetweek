@@ -261,8 +261,18 @@ final class TwSchedule
 				." AND h.date_debut <= '".$this->db->escape($end)." 23:59:59' AND h.date_fin >= '".$this->db->escape($start)."'");
 		}
 		$public = tw_get_public_holiday_map_by_day($this->db, $dates, $this->entity);
+		return self::calendar($dates, $public, $leaves, $assignments, $assignments && $this->dailyRate($uid));
+	}
+
+	/** @param array<string,string> $dates
+	 * @param array<string,bool> $public
+	 * @param list<object> $leaves
+	 * @param list<object> $assignments
+	 * @return array<string,array<string,int|string|bool|null>>
+	 */
+	private static function calendar(array $dates, array $public, array $leaves, array $assignments, bool $daily): array
+	{
 		$result = array();
-		$daily = $assignments && $this->dailyRate($uid);
 		foreach ($dates as $key => $date) {
 			$minutes = null;
 			foreach ($assignments as $a) {
@@ -276,6 +286,81 @@ final class TwSchedule
 			$result[$date] = self::day($date, $public[$key], $leaves, $minutes);
 		}
 		return $result;
+	}
+
+	/**
+	 * Keep the original calendar for input locks. Only positive task time replaces a whole holiday.
+	 * @param array<string,array<string,int|string|bool|null>> $days
+	 * @param array<string,float> $worked Task hours by ISO date
+	 * @return array<string,float> Credited hours by ISO date
+	 */
+	public static function holidayHours(array $days, array $worked): array
+	{
+		$credits = array();
+		foreach (self::effectiveCoverage($days, $worked) as $date => $day) {
+			if ($day['am'] === 'public_holiday') {
+				$credits[$date] = $day['minutes'] / 60.0;
+			}
+		}
+		return $credits;
+	}
+
+	/**
+	 * Preserve the lock even when a worked holiday no longer contributes absence time.
+	 * @param array<string,array<string,int|string|bool|null>> $days
+	 * @param array<string,float> $worked
+	 * @return array<string,array<string,int|string|bool|null>>
+	 */
+	public static function effectiveCoverage(array $days, array $worked): array
+	{
+		foreach ($worked as $date => $hours) {
+			if ($hours > 0 && ($days[$date]['am'] ?? '') === 'public_holiday') {
+				$days[$date]['am'] = $days[$date]['pm'] = '';
+				$days[$date]['minutes'] = $days[$date]['am_minutes'] = $days[$date]['pm_minutes'] = 0;
+			}
+		}
+		return $days;
+	}
+
+	/**
+	 * Calculate display totals in batches for already authorized sheets. Stored totals remain task hours.
+	 * @param list<object> $sheets
+	 */
+	public static function addHolidayTotals(DoliDB $db, array $sheets): void
+	{
+		$groups = array();
+		foreach ($sheets as $sheet) {
+			$groups[(int) $sheet->entity][(int) $sheet->rowid] = $sheet;
+		}
+		$p = MAIN_DB_PREFIX;
+		foreach ($groups as $entity => $group) {
+			$service = new self($db, $entity);
+			$ids = $db->sanitize(implode(',', array_keys($group)));
+			$users = $db->sanitize(implode(',', array_unique(array_map('intval', array_column($group, 'fk_user')))));
+			$worked = $stored = $assignments = array();
+			foreach ($service->rows("SELECT DISTINCT fk_timesheet_week,day_date FROM ".$p."timesheet_week_line WHERE entity=".$entity." AND fk_timesheet_week IN (".$ids.") AND fk_task>0 AND hours>0") as $line) {
+				$worked[$line->fk_timesheet_week][$line->day_date] = 1.0;
+			}
+			foreach ($service->rows("SELECT fk_sheet,snapshot FROM ".$p."timesheetweek_coverage WHERE entity=".$entity." AND fk_sheet IN (".$ids.")") as $snapshot) {
+				$stored[$snapshot->fk_sheet] = $snapshot->snapshot;
+			}
+			foreach ($service->rows("SELECT a.fk_user,a.date_start,a.date_end,s.day_package,s.durations FROM ".$p."timesheetweek_assignment a"
+				." JOIN ".$p."timesheetweek_schedule s ON s.entity=a.entity AND s.rowid=a.fk_schedule"
+				." LEFT JOIN ".$p."user_extrafields x ON x.fk_object=a.fk_user"
+				." WHERE a.entity=".$entity." AND a.fk_user IN (".$users.") AND COALESCE(x.lmdb_daily_rate,0)=0") as $assignment) {
+				$assignments[$assignment->fk_user][] = $assignment;
+			}
+			foreach ($group as $id => $sheet) {
+				$dates = self::dates((int) $sheet->year, (int) $sheet->week);
+				if (isset($stored[$id]) && in_array((int) $sheet->status, array(4,8), true)) {
+					$days = json_decode($stored[$id], true);
+					if (!is_array($days) || count($days) !== 7 || array_diff($dates, array_keys($days))) throw new RuntimeException('TwScheduleError');
+				} else {
+					$days = self::calendar($dates, tw_get_public_holiday_map_by_day($db, $dates, $entity), array(), $assignments[$sheet->fk_user] ?? array(), false);
+				}
+				$sheet->total_hours += array_sum(self::holidayHours($days, $worked[$id] ?? array()));
+			}
+		}
 	}
 
 	private function dailyRate(int $uid): bool
@@ -307,7 +392,7 @@ final class TwSchedule
 	public static function remaining(array $days, array $worked): ?int
 	{
 		$remaining = 0;
-		foreach ($days as $date => $day) {
+		foreach (self::effectiveCoverage($days, $worked) as $date => $day) {
 			if ($day['expected'] === null) {
 				return null;
 			}

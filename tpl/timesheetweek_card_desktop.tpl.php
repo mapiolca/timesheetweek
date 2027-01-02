@@ -248,14 +248,23 @@ echo '<td class="center day-total cellule-total">'.tw_format_days(0, $langs).'</
 echo '<td class="center grand-total cellule-total">'.tw_format_days($grandDays, $langs).'</td>';
 echo '</tr>';
 } else {
+if (array_sum($holidayPotential) > 0) {
+	echo '<tr class="oddeven row-holiday-hours"><td class="left col-project-task col-summary-sticky">'.$langs->trans('TimesheetWeekHolidayPlaceholderPublicHoliday').'</td>';
+	foreach ($days as $d) {
+		$credit = $holidayCredits[$weekdates[$d]] ?? 0;
+		echo '<td class="center holiday-credit">'.($credit ? formatHours($credit) : '').'</td>';
+	}
+	echo '<td class="center holiday-total">'.formatHours(array_sum($holidayCredits)).'</td></tr>';
+}
 echo '<tr class="liste_total row-total-hours">';
 // EN: Center overall totals and daily sums for consistent middle alignment.
 // FR: Centre les totaux généraux et journaliers pour un alignement médian homogène.
 echo '<td class="left col-project-task col-summary-sticky">'.$langs->trans("Total").'</td>';
 foreach ($days as $d) {
-echo '<td class="center day-total cellule-total">00:00</td>';
+$isoDate = $weekdates[$d];
+echo '<td class="center day-total cellule-total" data-holiday="'.(float) ($holidayPotential[$isoDate] ?? 0).'">'.formatHours(($worked[$isoDate] ?? 0) + ($holidayCredits[$isoDate] ?? 0)).'</td>';
 }
-echo '<td class="center grand-total cellule-total">'.formatHours($grand).'</td>';
+echo '<td class="center grand-total cellule-total">'.formatHours($displayedTotal).'</td>';
 echo '</tr>';
 
 echo '<tr class="liste_total">';
@@ -364,12 +373,19 @@ function updateTotals(){
 		if(rowT>0) $(this).find(".task-total").text(formatFn(rowT));
 	});
 
+	var taskHours = grand, holidayTotal = 0;
 	// EN: Reflect the new per-day totals after iterating over every input cell.
 	// FR: Répercute les nouveaux totaux journaliers après l'analyse de chaque cellule de saisie.
 	$(totalRowSelector+" .day-total").each(function(idx){
+		var credit = dayTotals[idx] || isDailyRateMode ? 0 : Number($(this).attr("data-holiday")) || 0;
+		$(".holiday-credit").eq(idx).text(credit ? formatHours(credit) : "");
+		holidayTotal += credit;
+		dayTotals[idx] += credit;
+		grand += credit;
 		$(this).text(formatFn(dayTotals[idx]));
 	});
 
+	$(".holiday-total").text(formatHours(holidayTotal));
 	$(totalRowSelector+" .grand-total").text(formatFn(grand));
 
 if(isDailyRateMode){
@@ -377,7 +393,7 @@ $(".meal-total").text('0');
 		} else {
 var meals = $(".mealbox:checked").length;
 $(".meal-total").text(meals);
-var ot = grand - weeklyContract; if (ot < 0) ot = 0;
+var ot = taskHours - weeklyContract; if (ot < 0) ot = 0;
 $(".overtime-total").text(formatFn(ot));
 if($(".header-overtime").length){
 $(".header-overtime").text(formatFn(ot));

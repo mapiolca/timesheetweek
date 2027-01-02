@@ -54,6 +54,7 @@ $autosaveConfig = array(
 	'editable' => $editable ? 1 : 0,
 	'dailyRate' => $isDailyRateEmployee ? 1 : 0,
 	'dailyRateHours' => $dailyRateHoursMap,
+	'holidayHours' => array_map(static fn ($date) => $holidayPotential[$date] ?? 0, $weekdates),
 	'contract' => (float) $contractedHours,
 	'storageKey' => 'timesheetweek:draft:'.((int) $object->entity).':'.((int) $object->id).':'.((int) $user->id),
 	'messages' => array(
@@ -115,7 +116,7 @@ if (!$isDailyRateEmployee) {
 
 print '<div class="tw-mobile-summary">';
 print '<span>'.$langs->trans($isDailyRateEmployee ? 'TimesheetWeekTotalDays' : 'Total').'</span>';
-print '<strong id="tw-mobile-grand-total">'.($isDailyRateEmployee ? tw_format_days(((float) $object->total_hours) / 8.0, $langs) : formatHours((float) $object->total_hours)).'</strong>';
+print '<strong id="tw-mobile-grand-total">'.($isDailyRateEmployee ? tw_format_days(((float) $object->total_hours) / 8.0, $langs) : formatHours($displayedTotal)).'</strong>';
 print '</div>';
 
 foreach ($byproject as $projectId => $projectData) {

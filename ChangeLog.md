@@ -2,6 +2,8 @@
 
 ## 2.1.0 (non publiée / unreleased)
 
+- Les totaux incluent les heures prévues les jours fériés sans pointage sur tâche. / Totals include scheduled public holiday hours on dates without positive task time.
+
 - Correction, réactivation et suppression des affectations avec suivi Agenda. Clôture automatique à la désactivation du salarié dans l’entité courante. / Edit, resume and delete assignments with Agenda tracking. Disabling an employee closes assignments in the current entity.
 - La synthèse PDF indique les semaines sélectionnées par année ISO, sans inclure les semaines intermédiaires non sélectionnées. / PDF summaries list selected weeks by ISO year, preserving gaps.
 - Un même événement Agenda apparaît sur la formule et la fiche du salarié pour les nouvelles affectations, fins et annulations, sans reprise rétroactive. / New assignments, endings and cancellations share one Agenda event across both cards. No backfill.

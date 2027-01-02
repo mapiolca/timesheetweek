@@ -944,6 +944,12 @@ function tw_collect_summary_data($db, array $timesheetIds, User $user, $permRead
 		$weekEnd = clone $weekStart;
 		$weekEnd->modify('+6 days');
 
+		$calendar = new TwSchedule($db, $rowEntityId);
+		$days = $calendar->coverage($targetUserId, TwSchedule::dates($year, $week), (int) $row->rowid);
+		$taskDates = $calendar->rows('SELECT DISTINCT day_date FROM '.MAIN_DB_PREFIX.'timesheet_week_line WHERE entity='.$rowEntityId.' AND fk_timesheet_week='.(int) $row->rowid.' AND fk_task>0 AND hours>0');
+		$days = TwSchedule::effectiveCoverage($days, array_fill_keys(array_column($taskDates, 'day_date'), 1.0));
+		$row->total_hours += array_sum(TwSchedule::holidayHours($days, array()));
+
 		$contractHours = (float) $row->contract;
 		if ($contractHours <= 0 && !empty($row->weeklyhours)) {
 			$contractHours = (float) $row->weeklyhours;
@@ -1036,7 +1042,6 @@ function tw_collect_summary_data($db, array $timesheetIds, User $user, $permRead
 			'sealed_on' => $sealedOn,
 			'status' => $status
 			);
-			$days = (new TwSchedule($db, $rowEntityId))->coverage($targetUserId, TwSchedule::dates($year, $week), (int) $row->rowid);
 			foreach (array('leave','rtt','public_holiday') as $type) {
 				$record[$type.'_minutes'] = 0;
 				foreach ($days as $day) {

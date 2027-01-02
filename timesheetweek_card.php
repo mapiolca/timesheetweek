@@ -1463,7 +1463,19 @@ JS;
 				$ot = max(0.0, $th - $contractedHoursDisp);
 			}
 		}
-		$displayedTotal = $th;
+		$holidayPotential = $holidayCredits = $coverage = array();
+		$worked = $object->taskHoursByDate();
+		$calendarError = false;
+		try {
+			$datesForTotals = TwSchedule::dates((int) $object->year, (int) $object->week);
+			$coverage = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, $datesForTotals, (int) $object->id);
+			$holidayPotential = TwSchedule::holidayHours($coverage, array());
+			$coverage = TwSchedule::effectiveCoverage($coverage, $worked);
+			$holidayCredits = TwSchedule::holidayHours($coverage, array());
+		} catch (RuntimeException $e) {
+			$calendarError = true;
+		}
+		$displayedTotal = $th + array_sum($holidayCredits);
 		$displayedTotalLabel = $langs->trans("TotalHours");
 		$headerTotalClass = 'header-total-hours header-total-main';
 		if ($isDailyRateEmployee) {
@@ -1635,7 +1647,7 @@ $hasLegacyHalfDayDailyRate = true;
 			|| ($user->hasRight('timesheetweek', 'disablechildholiday') && in_array((int) $object->fk_user, array_map('intval', $user->getAllChildIds()), true));
 		$holidayMarkerByDay = array();
 		try {
-			$coverage = (new TwSchedule($db, (int) $object->entity))->coverage((int) $object->fk_user, $weekdates, (int) $object->id);
+			if ($calendarError) throw new RuntimeException('TwScheduleError');
 			$details = array();
 			foreach ($weekdates as $key => $date) {
 				if (!isset($coverage[$date])) {
@@ -1646,12 +1658,6 @@ $hasLegacyHalfDayDailyRate = true;
 				$holidayMarkerByDay[$key] = $marker;
 				if ($marker['label'] !== '') {
 					$details[] = dol_print_date(dol_stringtotime($date), 'day').' · '.dol_escape_htmltag($marker['label']);
-				}
-			}
-			$worked = array();
-			foreach ($hoursBy as $entries) {
-				foreach ($entries as $date => $hours) {
-					$worked[$date] = ($worked[$date] ?? 0) + (float) $hours;
 				}
 			}
 			$remaining = TwSchedule::remaining($coverage, $worked);

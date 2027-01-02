@@ -1404,7 +1404,16 @@ class ActionsTimesheetweek
         if ($num <= 0) {
             $out .= '<tr class="oddeven"><td colspan="6"><span class="opacitymedium">'.$langs->trans('None').'</span></td></tr>';
         } else {
-            while (is_object($obj = $this->db->fetch_object($resql))) {
+            require_once __DIR__.'/twschedule.class.php';
+            $sheets = array();
+            while (is_object($obj = $this->db->fetch_object($resql))) $sheets[] = $obj;
+            try {
+                TwSchedule::addHolidayTotals($this->db, $sheets);
+            } catch (RuntimeException $e) {
+                $this->db->free($resql);
+                return '<div class="error">'.$langs->trans('TwScheduleError').'</div>';
+            }
+            foreach ($sheets as $obj) {
                 $out .= '<tr class="oddeven">';
                 $out .= '<td class="nowraponall">'.$this->getTimesheetWeekNomUrlFromRow($obj).'</td>';
                 $out .= '<td class="center nowraponall">'.sprintf('%02d / %d', (int) $obj->week, (int) $obj->year).'</td>';
