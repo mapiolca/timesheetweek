@@ -185,7 +185,7 @@ try {
 				print '<form id="twPeriod" title="'.dol_escape_htmltag($addTitle).'" method="post" action="'.$url.'">'.$hidden.'<input type="hidden" name="action" value="assign">';
 				print '<p><strong>'.dol_escape_htmltag($row->label).'</strong></p>';
 				print '<span class="fieldrequired">'.$langs->trans('Employees').'</span><br>';
-				print $form->multiselectarray('twEmployees', $options, array(), 0, 0, 'centpercent');
+				print $form->multiselectarray('twEmployees', $options, array(), 0, 0, '', 0, '100%');
 				print '<p>'.$langs->trans('TwEffective').' '.$form->selectDate(dol_now(), 'tweffect');
 				print '</p><div class="center"><button type="submit" class="button">'.$langs->trans('Add').'</button> <a id="twCancel" href="'.$back.'">'.$langs->trans('Cancel').'</a></div></form>';
 			}
